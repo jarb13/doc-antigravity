@@ -1237,7 +1237,7 @@
     const superOnly = isSuperAdmin();
 
     $('workspace-switcher-desktop').classList.toggle('hidden', !showSwitcher);
-    $('workspace-switcher-desktop').classList.toggle('lg:flex', showSwitcher);
+    $('workspace-switcher-desktop').classList.toggle('md:flex', showSwitcher);
     $('workspace-switcher-mobile').classList.toggle('hidden', !showSwitcher);
 
     document.querySelectorAll('[data-superadmin-only]').forEach(btn => {
@@ -1256,21 +1256,6 @@
       const active = btn.getAttribute('data-mode') === targetMode;
       btn.setAttribute('aria-pressed', String(active));
     });
-
-    const modeLabels = {
-      'inbox': 'โหมดผู้รับหนังสือ',
-      'manage-docs': 'โหมดจัดการหนังสือเวียน',
-      'manage-users': 'โหมดตั้งค่าผู้ใช้งาน (Super Admin)'
-    };
-    const pill = $('header-mode-pill');
-    if (pill) {
-      pill.textContent = modeLabels[targetMode] || 'โหมดผู้รับหนังสือ';
-      pill.className = targetMode === 'inbox'
-        ? 'hidden md:inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-semibold bg-slate-100 text-slate-600'
-        : targetMode === 'manage-docs'
-          ? 'hidden md:inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-semibold bg-brand-50 text-brand-700 border border-brand-200'
-          : 'hidden md:inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-semibold bg-amber-100 text-amber-900 border border-amber-300';
-    }
 
     $('view-inbox').classList.toggle('hidden', targetMode !== 'inbox');
     $('view-manage-docs').classList.toggle('hidden', targetMode !== 'manage-docs');
@@ -3157,7 +3142,8 @@
       showToast(ok ? 'ซิงค์ข้อมูลล่าสุดจาก Google Sheets เรียบร้อยแล้ว' : 'ยังไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้', ok ? 'success' : 'warning', 2800);
     });
 
-    // Mode switcher buttons (Desktop & Mobile)
+    // Mode switcher buttons (Desktop, Mobile, & Brand Home Icon)
+    on('brand-home-btn', 'click', () => switchWorkspaceMode('inbox'));
     document.querySelectorAll('[data-mode]').forEach(btn => {
       btn.addEventListener('click', () => switchWorkspaceMode(btn.getAttribute('data-mode')));
     });

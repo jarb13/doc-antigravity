@@ -77,14 +77,33 @@ const DEFAULT_USERS_SEED = [
 ];
 
 /**
+ * ฟังก์ชันสำหรับทดสอบและขออนุมัติสิทธิ์การเขียนไฟล์ลง Google Drive (Run 1 ครั้งใน Apps Script)
+ * ทำการทดสอบสร้างไฟล์จริง, ตั้งค่าการแชร์, และย้ายไฟล์ทดสอบลงถังขยะทันที
+ */
+function authorizeAndTestDrive() {
+  const folder = getWritableDriveFolder_();
+  const testBlob = Utilities.newBlob('HQD Drive Permission Test OK', 'text/plain', '_hqd_drive_test.txt');
+  let file;
+  try {
+    file = folder.createFile(testBlob);
+  } catch (err) {
+    const fallback = getOrCreateFallbackFolder_();
+    file = fallback.createFile(testBlob);
+  }
+  applyFileSharingSafe_(file);
+  file.setTrashed(true);
+  Logger.log('ทดสอบสิทธิ์เขียนไฟล์ Google Drive สำเร็จ! โฟลเดอร์: ' + file.getParents().next().getName());
+}
+
+/**
  * ฟังก์ชันสำหรับกด "เรียกใช้ (Run)" ครั้งแรกในหน้า Apps Script Editor
  * ทำหน้าที่:
  *  1. ขออนุมัติสิทธิ์เข้าถึง Google Sheets และ Google Drive (OAuth)
- *  2. จัดโครงสร้างชีต Users, Documents, Config ใหม่ให้สะอาดและได้มาตรฐาน v4.0
+ *  2. จัดโครงสร้างชีต Users, Documents, Config ให้ได้มาตรฐาน v4.0 (ไม่ล้างข้อมูลที่มีอยู่แล้ว)
  *  3. คงรายชื่อบุคลากรทั้ง 26 ท่าน (หรือข้อมูลผู้ใช้เดิม) พร้อมตั้งสิทธิ์ Super Admin ให้ 020482
  */
 function setupSystem() {
-  const folder = DriveApp.getFolderById(DRIVE_FOLDER_ID);
+  const folder = getWritableDriveFolder_();
   Logger.log('เชื่อมต่อโฟลเดอร์ Google Drive สำเร็จ: ' + folder.getName());
 
   const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
@@ -134,36 +153,82 @@ function setupSystem() {
     userSheet.getRange(2, 1, uRows.length, USER_HEADERS.length).setValues(uRows);
   }
 
-  // 2. จัดเตรียมชีต Documents (ล้างโครงสร้างเก่าที่คอลัมน์ทับกัน เริ่มโครงสร้าง 14 คอลัมน์มาตรฐาน)
+  // 2. จัดเตรียมชีต Documents (ไม่ล้างทับถ้าเป็นโครงสร้าง v4.0 แล้ว)
   let docSheet = ss.getSheetByName('Documents');
   if (!docSheet) docSheet = ss.insertSheet('Documents');
-  docSheet.clear();
-  docSheet.getRange(1, 1, 1, DOC_HEADERS.length).setValues([DOC_HEADERS]).setFontWeight('bold').setBackground('#f1f5f9');
-  docSheet.setFrozenRows(1);
-  // ตั้งค่าคอลัมน์รหัสและวันที่เป็น Plain Text ล่วงหน้า
-  docSheet.getRange('A:A').setNumberFormat('@');
-  docSheet.getRange('F:G').setNumberFormat('@');
-  docSheet.getRange('I:I').setNumberFormat('@');
-  docSheet.getRange('K:K').setNumberFormat('@');
+  const isV4DocSheet = docSheet.getLastRow() >= 1 &&
+    docSheet.getLastColumn() >= 10 &&
+    String(docSheet.getRange(1, 10).getValue() || '').trim() === 'AttachmentsJSON';
+  if (!isV4DocSheet) {
+    docSheet.clear();
+    docSheet.getRange(1, 1, 1, DOC_HEADERS.length).setValues([DOC_HEADERS]).setFontWeight('bold').setBackground('#f1f5f9');
+    docSheet.setFrozenRows(1);
+    docSheet.getRange('A:A').setNumberFormat('@');
+    docSheet.getRange('F:G').setNumberFormat('@');
+    docSheet.getRange('I:I').setNumberFormat('@');
+    docSheet.getRange('K:K').setNumberFormat('@');
+  }
 
-  // 3. จัดเตรียมชีต Config
+  // 3. จัดเตรียมชีต Config (เพิ่มเฉพาะคีย์ที่ยังไม่มี ไม่เขียนทับค่าเดิม)
   let configSheet = ss.getSheetByName('Config');
   if (!configSheet) configSheet = ss.insertSheet('Config');
-  configSheet.clear();
-  configSheet.getRange(1, 1, 1, CONFIG_HEADERS.length).setValues([CONFIG_HEADERS]).setFontWeight('bold').setBackground('#f1f5f9');
-  configSheet.setFrozenRows(1);
-  const nowIso = new Date().toISOString();
-  configSheet.getRange(2, 1, 2, 3).setNumberFormat('@').setValues([
-    ['documentSortOrder', 'date-desc', nowIso],
-    ['lastDocSeq', '0', nowIso]
-  ]);
+  if (configSheet.getLastRow() === 0 || String(configSheet.getRange(1, 1).getValue() || '').trim() !== 'Key') {
+    configSheet.clear();
+    configSheet.getRange(1, 1, 1, CONFIG_HEADERS.length).setValues([CONFIG_HEADERS]).setFontWeight('bold').setBackground('#f1f5f9');
+    configSheet.setFrozenRows(1);
+  }
+  const existingCfg = readConfigMap_(configSheet);
+  if (!existingCfg.documentSortOrder) {
+    setConfigValue_(configSheet, 'documentSortOrder', 'date-desc');
+  }
+  if (!existingCfg.lastDocSeq) {
+    setConfigValue_(configSheet, 'lastDocSeq', '0');
+  }
+  SpreadsheetApp.flush();
+
+  // ทดสอบสิทธิ์เขียนไฟล์ลง Google Drive ทันทีเพื่อให้ OAuth ขอสิทธิ์ครบทุก Scope
+  authorizeAndTestDrive();
 
   Logger.log('ตั้งค่าระบบ HQD v4.0 เสร็จสมบูรณ์! บุคลากรทั้งหมด ' + finalUsers.length + ' คน');
 }
 
 /** ฟังก์ชันสำรองชื่อเดิมเผื่อผู้ใช้คุ้นเคย */
 function authorizeDrive() {
-  setupSystem();
+  authorizeAndTestDrive();
+}
+
+function getOrCreateFallbackFolder_() {
+  const root = DriveApp.getRootFolder();
+  const iter = root.getFoldersByName('HQD_Circular_Documents');
+  while (iter.hasNext()) {
+    const f = iter.next();
+    if (!f.isTrashed()) return f;
+  }
+  return root.createFolder('HQD_Circular_Documents');
+}
+
+function getWritableDriveFolder_() {
+  try {
+    const folder = DriveApp.getFolderById(DRIVE_FOLDER_ID);
+    if (folder && !folder.isTrashed()) return folder;
+  } catch (err) {
+    Logger.log('Cannot access DRIVE_FOLDER_ID, using fallback folder: ' + err.toString());
+  }
+  return getOrCreateFallbackFolder_();
+}
+
+function applyFileSharingSafe_(file) {
+  try {
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    return;
+  } catch (e1) {
+    Logger.log('ANYONE_WITH_LINK sharing skipped: ' + e1.toString());
+  }
+  try {
+    file.setSharing(DriveApp.Access.DOMAIN_WITH_LINK, DriveApp.Permission.VIEW);
+  } catch (e2) {
+    Logger.log('DOMAIN_WITH_LINK sharing skipped: ' + e2.toString());
+  }
 }
 
 /* ============================================================================
@@ -311,11 +376,21 @@ function handleUploadFile_(payload, actorId) {
     const decoded = Utilities.base64Decode(cleanBase64);
     const blob = Utilities.newBlob(decoded, mimeType, fileName);
 
-    const folder = DriveApp.getFolderById(DRIVE_FOLDER_ID);
-    const file = folder.createFile(blob);
-    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    const folder = getWritableDriveFolder_();
+    let file;
+    try {
+      file = folder.createFile(blob);
+    } catch (createErr) {
+      const fallback = getOrCreateFallbackFolder_();
+      file = fallback.createFile(blob);
+    }
+    applyFileSharingSafe_(file);
     if (data.uploadTag) {
-      file.setDescription('hqd_upload:' + String(data.uploadTag).trim());
+      try {
+        file.setDescription('hqd_upload:' + String(data.uploadTag).trim());
+      } catch (descErr) {
+        Logger.log('setDescription warning: ' + descErr.toString());
+      }
     }
 
     return {
@@ -335,7 +410,7 @@ function handleUploadFile_(payload, actorId) {
     return {
       status: 'error',
       code: 'DRIVE_UPLOAD_ERROR',
-      message: 'อัปโหลดไฟล์เข้า Google Drive ไม่สำเร็จ (กรุณาตรวจสอบว่ากด Run ฟังก์ชัน setupSystem ใน Apps Script แล้ว): ' + driveErr.toString()
+      message: 'อัปโหลดไฟล์เข้า Google Drive ไม่สำเร็จ — กรุณากด Run ฟังก์ชัน "authorizeAndTestDrive" ใน Apps Script และตรวจว่าช่อง Execute as ตั้งเป็น "Me" แล้วจึง Deploy เป็น New version (' + driveErr.toString() + ')'
     };
   }
 }
@@ -352,7 +427,7 @@ function handleFindUploadedFile_(payload, actorId) {
     return { status: 'not_found', version: API_VERSION };
   }
 
-  const folder = DriveApp.getFolderById(DRIVE_FOLDER_ID);
+  const folder = getWritableDriveFolder_();
   const files = folder.getFilesByName(fileName);
   const expectedDesc = 'hqd_upload:' + uploadTag;
 
@@ -360,9 +435,7 @@ function handleFindUploadedFile_(payload, actorId) {
     const f = files.next();
     if (f.isTrashed()) continue;
     if (String(f.getDescription() || '') === expectedDesc) {
-      try {
-        f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-      } catch (e) { /* ignore sharing check error */ }
+      applyFileSharingSafe_(f);
       return {
         status: 'success',
         version: API_VERSION,
