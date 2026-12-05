@@ -1,1315 +1,1184 @@
 <!DOCTYPE html>
-<html lang="th" class="h-full bg-slate-50">
+<html lang="th" class="h-full font-scale-md">
 
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ระบบเวียนเอกสาร HQD - HQD Document Circulation System</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ระบบเวียนเอกสาร HQD</title>
 
-    <!-- Google Fonts: Prompt & Sarabun for Elder-friendly Thai Typography -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link
-        href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&family=Sarabun:wght@400;500;600;700&display=swap"
-        rel="stylesheet">
+  <!-- Google Fonts: IBM Plex Sans Thai (Clean Modern UI) & Sarabun (Comfortable Document Reading) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
 
-    <!-- FontAwesome Icons for clear, high-contrast visual cues -->
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"
-        integrity="sha512-DTOQO9RWCH3ppGqcWaEA1BIZOC6xxalwEsw9c2QQeAIftl+Vegovlnee1c9QX4TctnWMn13TZye+giMm8e2LwA=="
-        crossorigin="anonymous" referrerpolicy="no-referrer" />
+  <!-- FontAwesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"
+    integrity="sha512-DTOQO9RWCH3ppGqcWaEA1BIZOC6xxalwEsw9c2QQeAIftl+Vegovlnee1c9QX4TctnWMn13TZye+giMm8e2LwA=="
+    crossorigin="anonymous" referrerpolicy="no-referrer" />
 
-    <!-- Tailwind CSS CDN -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = {
-            darkMode: 'class',
-            theme: {
-                extend: {
-                    fontFamily: {
-                        sans: ['Prompt', 'Sarabun', 'sans-serif'],
-                        sarabun: ['Sarabun', 'sans-serif'],
-                    },
-                    colors: {
-                        hqd: {
-                            50: '#f0f7ff',
-                            100: '#e0effe',
-                            200: '#bae0fd',
-                            300: '#7cc7fb',
-                            400: '#38a8f7',
-                            500: '#0e8ce8',
-                            600: '#026fc7',
-                            700: '#0358a1',
-                            800: '#074b85',
-                            900: '#0c3f6e',
-                            950: '#082849',
-                        },
-                    },
-                }
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"IBM Plex Sans Thai"', 'Sarabun', 'sans-serif'],
+            reading: ['Sarabun', '"IBM Plex Sans Thai"', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              50: '#eff6ff',
+              100: '#dbeafe',
+              200: '#bfdbfe',
+              500: '#3b82f6',
+              600: '#1d4ed8',
+              700: '#1e40af',
+              800: '#1e3a8a',
+              900: '#172554',
             }
+          }
         }
-    </script>
+      }
+    };
+  </script>
 
-    <!-- Custom Stylesheet (Elder-friendly base sizing, Glow Effects, Accessibility) -->
-    <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css">
 </head>
 
-<body class="min-h-full flex flex-col font-sans text-slate-800 antialiased selection:bg-hqd-200 text-lg">
+<body class="min-h-full flex flex-col bg-slate-50 text-slate-900 antialiased selection:bg-brand-100">
 
-    <!-- ==================== APP WRAPPER ==================== -->
-    <div id="app" class="flex-1 flex flex-col min-h-screen">
+  <!-- Toast Live Region -->
+  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2.5 max-w-md w-[calc(100vw-2rem)] pointer-events-none" aria-live="polite"></div>
 
-        <!-- Toast Notification Container (Elder-friendly, Large, High Contrast) -->
-        <div id="toast-container"
-            class="fixed top-5 right-5 z-50 flex flex-col gap-3 max-w-md w-full pointer-events-none" aria-live="polite">
+  <!-- ========================================================================
+       1. LOGIN SCREEN (Staff ID Only — Fast, Frictionless Identification)
+       ======================================================================== -->
+  <main id="login-section" class="flex-1 flex items-center justify-center p-4 sm:p-6">
+    <div class="w-full max-w-md bg-white rounded-2xl shadow-sm border border-slate-200 p-7 sm:p-9">
+
+      <div class="flex items-center gap-3.5 mb-6">
+        <div class="w-12 h-12 rounded-xl bg-brand-600 text-white flex items-center justify-center text-xl shrink-0">
+          <i class="fa-solid fa-file-signature" aria-hidden="true"></i>
+        </div>
+        <div>
+          <h1 class="text-xl sm:text-2xl font-bold text-slate-900 leading-tight">ระบบเวียนเอกสาร HQD</h1>
+          <p class="text-sm text-slate-500">งานพัฒนาคุณภาพและบริหารความเสี่ยง</p>
+        </div>
+      </div>
+
+      <p class="text-slate-600 text-base mb-6 leading-relaxed">
+        กรอกรหัสพนักงานเพื่อเข้าดูเอกสารเวียนของท่าน และบันทึกสถานะการรับทราบ
+      </p>
+
+      <form id="login-form" method="POST" action="#" class="space-y-5" novalidate>
+        <div>
+          <label for="login-id" class="block text-sm font-semibold text-slate-800 mb-1.5">
+            รหัสพนักงาน (Staff ID) <span class="text-rose-600" aria-hidden="true">*</span>
+          </label>
+          <input
+            type="text"
+            id="login-id"
+            name="staffId"
+            required
+            placeholder="เช่น 020482"
+            autocomplete="username"
+            autocorrect="off"
+            autocapitalize="none"
+            spellcheck="false"
+            enterkeyhint="go"
+            aria-describedby="login-help"
+            class="w-full px-4 py-3 rounded-xl border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:border-brand-600 outline-none transition font-medium tracking-wide"
+          />
+          <p id="login-help" class="text-sm text-slate-500 mt-1.5">
+            ใช้รหัสประจำตัวบุคลากรตามฐานข้อมูลของหน่วยงาน (ไม่ต้องใช้รหัสผ่าน)
+          </p>
         </div>
 
-        <!-- ==================== 1. LOGIN SCREEN ==================== -->
-        <section id="login-section"
-            class="flex-1 flex items-center justify-center p-4 sm:p-6 md:p-8 bg-gradient-to-br from-slate-100 via-sky-50 to-blue-100">
-            <div
-                class="w-full max-w-xl bg-white rounded-3xl shadow-2xl border-2 border-slate-200 p-8 sm:p-10 transition-all">
-
-                <!-- Header / Logo -->
-                <div class="text-center mb-8">
-                    <div
-                        class="inline-flex items-center justify-center w-24 h-24 rounded-3xl bg-hqd-600 text-white shadow-lg shadow-hqd-500/30 mb-4 ring-8 ring-hqd-100">
-                        <i class="fa-solid fa-file-signature text-4xl"></i>
-                    </div>
-                    <h1 class="text-3xl sm:text-4xl font-bold text-slate-900 tracking-tight">ระบบเวียนเอกสาร HQD</h1>
-                    <p class="text-slate-600 text-xl mt-2 font-medium">HQD Document Circulation System</p>
-                    <div
-                        class="inline-block mt-3 px-4 py-1.5 bg-blue-50 text-hqd-700 text-base font-semibold rounded-full border border-hqd-200">
-                        <i class="fa-solid fa-hospital mr-1.5"></i> งานพัฒนาคุณภาพและบริหารความเสี่ยง (HQD)
-                    </div>
-                </div>
-
-                <!-- Login Form -->
-                <form id="login-form" class="space-y-6" autocomplete="off">
-
-                    <!-- Staff ID Input -->
-                    <div>
-                        <label for="login-id" class="block text-xl font-semibold text-slate-800 mb-2">
-                            <i class="fa-solid fa-id-card text-hqd-600 mr-2"></i>รหัสพนักงาน (Staff ID)
-                        </label>
-                        <div class="relative">
-                            <input type="text" id="login-id" name="staffId" required placeholder="กรุณาระบุรหัสพนักงาน"
-                                class="w-full px-5 py-4 text-xl rounded-2xl border-2 border-slate-300 focus:border-hqd-600 focus:ring-4 focus:ring-hqd-100 outline-none transition bg-slate-50 focus:bg-white text-slate-900 placeholder:text-slate-400" />
-                            <span
-                                class="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 text-xl pointer-events-none">
-                                <i class="fa-solid fa-user"></i>
-                            </span>
-                        </div>
-                    </div>
-
-                    <!-- PIN Input -->
-                    <div>
-                        <label for="login-pin" class="block text-xl font-semibold text-slate-800 mb-2">
-                            <i class="fa-solid fa-key text-hqd-600 mr-2"></i>รหัสผ่าน / PIN
-                        </label>
-                        <div class="relative">
-                            <input type="password" id="login-pin" name="pin" required placeholder="กรุณาระบุรหัสผ่าน"
-                                class="w-full px-5 py-4 text-xl rounded-2xl border-2 border-slate-300 focus:border-hqd-600 focus:ring-4 focus:ring-hqd-100 outline-none transition bg-slate-50 focus:bg-white text-slate-900 placeholder:text-slate-400" />
-                            <button type="button" id="toggle-pin-btn"
-                                class="absolute right-4 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800 text-xl p-2 rounded-lg"
-                                title="แสดง/ซ่อนรหัสผ่าน" aria-label="แสดงหรือซ่อนรหัสผ่าน">
-                                <i class="fa-solid fa-eye" id="toggle-pin-icon"></i>
-                            </button>
-                        </div>
-                        <p class="text-sm text-slate-500 mt-2">
-                            * ค่าเริ่มต้นของ PIN สำหรับเข้าสู่ระบบคือรหัสพนักงานของท่าน
-                        </p>
-                    </div>
-
-                    <!-- Remember Login Option -->
-                    <div class="flex items-center justify-between text-base">
-                        <label class="flex items-center gap-2.5 cursor-pointer text-slate-700 select-none">
-                            <input type="checkbox" id="login-remember" checked class="w-5 h-5 text-hqd-600 rounded border-2 border-slate-300 focus:ring-hqd-500 cursor-pointer" />
-                            <span class="font-medium">จดจำการเข้าสู่ระบบในอุปกรณ์นี้</span>
-                        </label>
-                    </div>
-
-                    <!-- Submit Button -->
-                    <button type="submit" id="login-submit-btn"
-                        class="w-full py-4 px-6 text-2xl font-bold text-white bg-hqd-600 hover:bg-hqd-700 active:scale-[0.99] rounded-2xl shadow-xl shadow-hqd-600/30 transition flex items-center justify-center gap-3 cursor-pointer ring-4 ring-transparent focus:ring-hqd-300">
-                        <span id="login-submit-text">เข้าสู่ระบบ</span>
-                        <i class="fa-solid fa-arrow-right" id="login-submit-icon"></i>
-                    </button>
-                </form>
-
-                <!-- Security Notice -->
-                <div class="mt-8 pt-6 border-t border-slate-200">
-                    <p class="text-base text-slate-500 flex items-center gap-2">
-                        <i class="fa-solid fa-lock text-slate-400"></i>
-                        รหัสผ่านเริ่มต้นคือรหัสพนักงานของท่าน กรุณาติดต่อผู้ดูแลระบบหากไม่สามารถเข้าสู่ระบบได้
-                    </p>
-                </div>
-
-            </div>
-        </section>
-
-        <!-- ==================== 2. MAIN APPLICATION (SPA) ==================== -->
-        <div id="main-section" class="hidden flex-1 flex flex-col min-h-screen">
-
-            <!-- Top Navigation Bar -->
-            <header class="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b-2 border-slate-200 shadow-sm">
-                <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-                    <div class="flex items-center justify-between h-24 gap-4">
-
-                        <!-- App Brand & Title -->
-                        <div class="flex items-center gap-4">
-                            <div
-                                class="w-14 h-14 rounded-2xl bg-hqd-600 text-white flex items-center justify-center text-2xl shadow-md ring-4 ring-hqd-100 flex-shrink-0">
-                                <i class="fa-solid fa-file-signature"></i>
-                            </div>
-                            <div>
-                                <div class="flex items-center gap-2">
-                                    <h1 class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
-                                        ระบบเวียนเอกสาร HQD</h1>
-                                    <span id="user-role-badge"
-                                        class="hidden sm:inline-flex items-center px-3 py-1 rounded-full text-sm font-bold bg-slate-100 text-slate-700 border border-slate-300">
-                                        User
-                                    </span>
-                                </div>
-                                <p class="text-slate-500 text-sm sm:text-base hidden sm:block">
-                                    โรงพยาบาลและสำนักงานพัฒนาระบบคุณภาพ (HQD)
-                                </p>
-                            </div>
-                        </div>
-
-                        <!-- User Info & Controls -->
-                        <div class="flex items-center gap-3 sm:gap-5">
-
-                            <!-- Font Size Accessibility Switcher (Elder Friendly) -->
-                            <div class="hidden md:flex items-center bg-slate-100 rounded-2xl p-1 border border-slate-200"
-                                title="ปรับขนาดตัวอักษร">
-                                <button type="button" id="font-size-sm"
-                                    class="px-2.5 py-1 text-sm rounded-xl font-bold text-slate-600 hover:text-slate-900 transition">ก</button>
-                                <button type="button" id="font-size-md"
-                                    class="px-2.5 py-1 text-base rounded-xl font-bold bg-white text-hqd-700 shadow-sm transition">ก+</button>
-                                <button type="button" id="font-size-lg"
-                                    class="px-2.5 py-1 text-lg rounded-xl font-bold text-slate-600 hover:text-slate-900 transition">ก++</button>
-                            </div>
-
-                            <!-- Sync Status Indicator -->
-                            <div id="sync-status"
-                                class="flex items-center gap-2 text-sm sm:text-base text-slate-500 bg-slate-100 px-3 py-2 rounded-2xl border border-slate-200"
-                                title="สถานะการเชื่อมต่อ">
-                                <span class="w-3 h-3 rounded-full bg-emerald-500 inline-block animate-pulse"
-                                    id="sync-indicator-dot"></span>
-                                <span id="sync-status-text" class="hidden lg:inline">พร้อมใช้งาน</span>
-                                <button type="button" id="manual-refresh-btn" class="hover:text-hqd-600 transition ml-1"
-                                    title="ซิงค์ข้อมูลใหม่">
-                                    <i class="fa-solid fa-arrows-rotate"></i>
-                                </button>
-                            </div>
-
-                            <!-- Logged-in User Profile Pill -->
-                            <div class="flex items-center gap-3 pl-2 sm:pl-4 border-l-2 border-slate-200">
-                                <div
-                                    class="w-12 h-12 rounded-2xl bg-gradient-to-tr from-hqd-600 to-sky-400 text-white flex items-center justify-center text-xl font-bold shadow">
-                                    <span id="header-avatar-initial">ธ</span>
-                                </div>
-                                <div class="hidden sm:block text-left">
-                                    <div id="header-user-name"
-                                        class="font-bold text-slate-900 text-lg leading-tight truncate max-w-[180px]">
-                                        นาย ธนพล จันทรพร</div>
-                                    <div id="header-user-dept" class="text-sm text-slate-500 truncate max-w-[180px]">
-                                        เจ้าหน้าที่บริหารงานทั่วไป</div>
-                                </div>
-                            </div>
-
-                            <!-- Change PIN Button -->
-                            <button type="button" id="open-change-pin-btn"
-                                class="px-3.5 py-2.5 text-base font-semibold text-slate-700 hover:text-hqd-700 bg-slate-100 hover:bg-slate-200 border-2 border-slate-300 rounded-2xl transition flex items-center gap-2 cursor-pointer"
-                                title="เปลี่ยนรหัสผ่าน / PIN">
-                                <i class="fa-solid fa-key text-hqd-600"></i>
-                                <span class="hidden md:inline">เปลี่ยน PIN</span>
-                            </button>
-
-                            <!-- Logout Button -->
-                            <button type="button" id="logout-btn"
-                                class="px-4 py-2.5 text-base sm:text-lg font-semibold text-rose-600 hover:bg-rose-50 border-2 border-rose-200 hover:border-rose-400 rounded-2xl transition flex items-center gap-2 cursor-pointer"
-                                title="ออกจากระบบ">
-                                <i class="fa-solid fa-right-from-bracket"></i>
-                                <span class="hidden sm:inline">ออก</span>
-                            </button>
-
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Navigation Tabs (Documents vs Personnel for Admin) -->
-                <nav class="bg-slate-50 border-t border-slate-200">
-                    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-                        <div class="flex space-x-4 sm:space-x-8 py-2 overflow-x-auto">
-
-                            <!-- Tab 1: Documents Circulation (Always Visible) -->
-                            <button type="button" id="tab-btn-docs"
-                                class="nav-tab active flex items-center gap-3 px-5 py-3 rounded-2xl text-xl font-bold transition whitespace-nowrap">
-                                <i class="fa-solid fa-folder-open text-2xl"></i>
-                                <span>เอกสารเวียน</span>
-                                <span id="badge-doc-count"
-                                    class="ml-1 px-2.5 py-0.5 text-sm rounded-full bg-hqd-100 text-hqd-800 font-bold">0</span>
-                            </button>
-
-                            <!-- Tab 2: Personnel Management (Admin Only) -->
-                            <button type="button" id="tab-btn-users"
-                                class="nav-tab hidden flex items-center gap-3 px-5 py-3 rounded-2xl text-xl font-bold transition whitespace-nowrap text-slate-600 hover:text-slate-900 hover:bg-white">
-                                <i class="fa-solid fa-users-gear text-2xl"></i>
-                                <span>จัดการบุคลากร HQD</span>
-                                <span id="badge-user-count"
-                                    class="ml-1 px-2.5 py-0.5 text-sm rounded-full bg-slate-200 text-slate-700 font-bold">0</span>
-                            </button>
-
-                        </div>
-                    </div>
-                </nav>
-            </header>
-
-            <!-- Main Content Container -->
-            <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
-
-                <!-- ==================== TAB CONTENT: DOCUMENTS ==================== -->
-                <section id="tab-content-docs" class="space-y-8">
-
-                    <!-- Top Action Bar (Legend, Search, Filters, Create Button) -->
-                    <div class="bg-white rounded-3xl p-6 sm:p-8 shadow-sm border-2 border-slate-200 space-y-6">
-
-                        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-
-                            <!-- Title & Glow Legend (Elder-friendly instruction) -->
-                            <div>
-                                <h2 class="text-2xl sm:text-3xl font-bold text-slate-900 flex items-center gap-3">
-                                    <i class="fa-solid fa-list-check text-hqd-600"></i>
-                                    <span>รายการเอกสารเวียนองค์กร</span>
-                                </h2>
-                                <p class="text-slate-600 text-lg mt-1">
-                                    ตรวจสอบและกด "รับทราบ" เอกสารที่ได้รับมอบหมาย
-                                </p>
-
-                                <!-- Status Glow Explanation Pills -->
-                                <div class="mt-4 flex flex-wrap items-center gap-2 sm:gap-3 text-base">
-                                    <span class="text-slate-500 font-medium mr-1">คำอธิบายสีเรืองแสง:</span>
-                                    <span
-                                        class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-800 border-2 border-emerald-400 font-medium">
-                                        <span
-                                            class="w-3.5 h-3.5 rounded-full bg-emerald-500 shadow-[0_0_8px_#22c55e] flex-shrink-0"></span>
-                                        <span id="legend-green-text">รับทราบครบ 100%</span>
-                                    </span>
-                                    <span
-                                        class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-amber-50 text-amber-900 border-2 border-amber-400 font-medium">
-                                        <span
-                                            class="w-3.5 h-3.5 rounded-full bg-amber-500 shadow-[0_0_8px_#f59e0b] flex-shrink-0"></span>
-                                        ใกล้ครบกำหนด (ใน 3 วัน)
-                                    </span>
-                                    <span
-                                        class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-rose-50 text-rose-800 border-2 border-rose-400 font-medium">
-                                        <span
-                                            class="w-3.5 h-3.5 rounded-full bg-rose-500 shadow-[0_0_8px_#ef4444] flex-shrink-0"></span>
-                                        เกินกำหนด (Overdue)
-                                    </span>
-                                    <span
-                                        class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-50 text-slate-700 border-2 border-slate-300 font-medium">
-                                        <span class="w-3.5 h-3.5 rounded-full bg-slate-400 flex-shrink-0"></span>
-                                        ปกติ
-                                    </span>
-                                </div>
-                            </div>
-
-                            <!-- Admin Action: Create Document Button -->
-                            <div id="admin-create-doc-container" class="hidden flex-shrink-0">
-                                <button type="button" id="open-create-doc-modal-btn"
-                                    class="w-full sm:w-auto px-6 py-4 bg-hqd-600 hover:bg-hqd-700 text-white text-xl font-bold rounded-2xl shadow-lg shadow-hqd-600/30 transition flex items-center justify-center gap-3 cursor-pointer ring-4 ring-transparent hover:ring-hqd-200">
-                                    <i class="fa-solid fa-plus-circle text-2xl"></i>
-                                    <span>สร้างเอกสารเวียนใหม่</span>
-                                </button>
-                            </div>
-
-                        </div>
-
-                        <!-- ==================== DOCUMENT VIEW SUB-TABS (Elder-Friendly Separation) ==================== -->
-                        <div
-                            class="pt-4 border-t border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                            <div
-                                class="flex flex-wrap items-center gap-2 sm:gap-3 p-1.5 bg-slate-100 rounded-2xl border-2 border-slate-200">
-
-                                <!-- Subtab 1: รอฉันรับทราบ (ยังไม่อ่าน - Default for Users) -->
-                                <button type="button" id="doc-subtab-pending"
-                                    class="doc-subtab active px-5 py-3 rounded-xl font-bold text-lg flex items-center gap-2.5 transition cursor-pointer">
-                                    <i class="fa-solid fa-clock text-amber-500"></i>
-                                    <span>รอฉันรับทราบ (ยังไม่อ่าน)</span>
-                                    <span id="badge-subtab-pending"
-                                        class="px-2.5 py-0.5 text-sm rounded-full bg-slate-200 text-slate-800 font-bold">0</span>
-                                </button>
-
-                                <!-- Subtab 2: รับทราบแล้ว (อ่านแล้ว) -->
-                                <button type="button" id="doc-subtab-acked"
-                                    class="doc-subtab px-5 py-3 rounded-xl font-bold text-lg flex items-center gap-2.5 transition cursor-pointer">
-                                    <i class="fa-solid fa-circle-check text-emerald-600"></i>
-                                    <span>รับทราบแล้ว (อ่านแล้ว)</span>
-                                    <span id="badge-subtab-acked"
-                                        class="px-2.5 py-0.5 text-sm rounded-full bg-slate-200 text-slate-800 font-bold">0</span>
-                                </button>
-
-                                <!-- Subtab 3: เอกสารทั้งหมด -->
-                                <button type="button" id="doc-subtab-all"
-                                    class="doc-subtab px-5 py-3 rounded-xl font-bold text-lg flex items-center gap-2.5 transition cursor-pointer">
-                                    <i class="fa-solid fa-layer-group text-slate-500"></i>
-                                    <span>เอกสารทั้งหมด</span>
-                                    <span id="badge-subtab-all"
-                                        class="px-2.5 py-0.5 text-sm rounded-full bg-slate-200 text-slate-800 font-bold">0</span>
-                                </button>
-
-                            </div>
-
-                            <!-- Elder-Friendly Active View Description -->
-                            <div class="text-slate-600 text-base flex items-center gap-2 px-1">
-                                <i class="fa-solid fa-circle-info text-hqd-600 text-lg"></i>
-                                <span id="doc-subtab-hint"
-                                    class="font-medium">แสดงเฉพาะเอกสารที่ท่านยังไม่ได้กดรับทราบ</span>
-                            </div>
-                        </div>
-
-                        <!-- Interactive KPI Summary Dashboard Cards (docs-summary) -->
-                        <div id="docs-summary" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-2">
-                            <!-- Populated dynamically by app.js renderDocsSummary -->
-                        </div>
-
-                        <!-- Comprehensive Filters Bar (Search, Doc Type, Target Scope, Target User, Priority, Status) -->
-                        <div class="space-y-4 pt-4 border-t border-slate-100">
-
-                            <!-- Row 1: Search Box & Result Counter / Reset Button -->
-                            <div class="flex flex-col md:flex-row items-stretch md:items-center gap-4">
-                                <div class="relative flex-1">
-                                    <input type="text" id="doc-search-input" placeholder="ค้นหาชื่อเรื่องเอกสาร, รหัสเอกสาร (เช่น DOC-001)..."
-                                        class="w-full pl-12 pr-4 py-3.5 text-lg rounded-2xl border-2 border-slate-200 focus:border-hqd-500 focus:ring-4 focus:ring-hqd-100 outline-none transition bg-slate-50 focus:bg-white" />
-                                    <i class="fa-solid fa-magnifying-glass absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 text-xl pointer-events-none"></i>
-                                </div>
-                                <div class="flex items-center justify-between sm:justify-end gap-3 flex-shrink-0">
-                                    <span id="docs-result-count" class="font-bold text-hqd-700 text-base"></span>
-                                    <button type="button" id="reset-doc-filters-btn"
-                                        class="px-4 py-3 bg-slate-100 hover:bg-slate-200 active:scale-[0.98] text-slate-700 hover:text-slate-900 rounded-2xl text-base font-bold transition flex items-center gap-2 cursor-pointer border border-slate-300"
-                                        title="ล้างเงื่อนไขการค้นหาและตัวกรองทั้งหมด">
-                                        <i class="fa-solid fa-arrow-rotate-left text-slate-500"></i>
-                                        <span>ล้างตัวกรอง</span>
-                                    </button>
-                                </div>
-                            </div>
-
-                            <!-- Row 2: Filter Selectors (Official Doc Type, Target Scope, Target User, Priority, Status) -->
-                            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
-
-                                <!-- Filter 1: ประเภทหนังสือราชการ (Official Document Type) -->
-                                <div class="lg:col-span-3">
-                                    <label for="doc-type-filter" class="block text-sm font-bold text-slate-700 mb-1 flex items-center gap-1.5">
-                                        <i class="fa-solid fa-tags text-hqd-600"></i>
-                                        <span>ประเภทหนังสือราชการ</span>
-                                    </label>
-                                    <select id="doc-type-filter"
-                                        class="w-full px-4 py-3 text-base sm:text-lg rounded-2xl border-2 border-slate-200 focus:border-hqd-500 focus:ring-4 focus:ring-hqd-100 outline-none transition bg-slate-50 focus:bg-white text-slate-800 font-semibold cursor-pointer">
-                                        <option value="all">📂 ประเภทหนังสือทั้งหมด</option>
-                                        <option value="คำสั่ง">📋 คำสั่ง</option>
-                                        <option value="ประกาศ">📢 ประกาศ</option>
-                                        <option value="หนังสือเวียน">📑 หนังสือเวียน</option>
-                                        <option value="บันทึกข้อความ">📝 บันทึกข้อความ</option>
-                                        <option value="ระเบียบ/ข้อบังคับ">⚖️ ระเบียบ / ข้อบังคับ</option>
-                                        <option value="หนังสือทั่วไป">📁 หนังสือราชการทั่วไป</option>
-                                    </select>
-                                </div>
-
-                                <!-- Filter 2: กลุ่มเป้าหมายผู้รับ (Target Scope: ทุกคน vs รายบุคคล) -->
-                                <div id="admin-target-filter-group" class="lg:col-span-3">
-                                    <label for="doc-target-filter" class="block text-sm font-bold text-slate-700 mb-1 flex items-center gap-1.5">
-                                        <i class="fa-solid fa-users-rays text-purple-600"></i>
-                                        <span>กลุ่มเป้าหมายผู้รับ</span>
-                                        <span id="admin-target-filter-badge" class="text-xs px-2 py-0.5 rounded-full bg-purple-100 text-purple-800 font-bold border border-purple-200 hidden sm:inline-block">แอดมิน</span>
-                                    </label>
-                                    <select id="doc-target-filter"
-                                        class="w-full px-4 py-3 text-base sm:text-lg rounded-2xl border-2 border-slate-200 focus:border-purple-500 focus:ring-4 focus:ring-purple-100 outline-none transition bg-slate-50 focus:bg-white text-slate-800 font-semibold cursor-pointer">
-                                        <option value="all">🌐 กลุ่มเป้าหมายทั้งหมด</option>
-                                        <option value="everyone">📢 ส่งทุกคนในองค์กร (All Staff)</option>
-                                        <option value="specific">👤 ส่งรายบุคคล (Specific Personnel)</option>
-                                    </select>
-                                </div>
-
-                                <!-- Filter 3: กรองเลือกบุคลากรรายบุคคล (Individual Personnel Selector) -->
-                                <div id="doc-target-user-filter-wrapper" class="lg:col-span-3 hidden">
-                                    <label for="doc-target-user-filter" class="block text-sm font-bold text-slate-700 mb-1 flex items-center gap-1.5">
-                                        <i class="fa-solid fa-user-check text-blue-600"></i>
-                                        <span>กรองระบุรายบุคคล</span>
-                                    </label>
-                                    <select id="doc-target-user-filter"
-                                        class="w-full px-4 py-3 text-base sm:text-lg rounded-2xl border-2 border-slate-200 focus:border-blue-500 focus:ring-4 focus:ring-blue-100 outline-none transition bg-slate-50 focus:bg-white text-slate-800 font-semibold cursor-pointer">
-                                        <option value="all">👥 บุคลากรเป้าหมายทุกคน</option>
-                                        <!-- Populated dynamically with personnel -->
-                                    </select>
-                                </div>
-
-                                <!-- Filter 4: ระดับความสำคัญ (Priority) & สถานะ (Status) -->
-                                <div class="lg:col-span-3 grid grid-cols-2 gap-2">
-                                    <div>
-                                        <label for="doc-priority-filter" class="block text-sm font-bold text-slate-700 mb-1 flex items-center gap-1">
-                                            <i class="fa-solid fa-flag text-rose-500"></i>
-                                            <span>ความสำคัญ</span>
-                                        </label>
-                                        <select id="doc-priority-filter"
-                                            class="w-full px-3 py-3 text-base rounded-2xl border-2 border-slate-200 focus:border-hqd-500 outline-none transition bg-slate-50 focus:bg-white text-slate-800 font-semibold cursor-pointer">
-                                            <option value="all">ทั้งหมด</option>
-                                            <option value="ปกติ">🟢 ปกติ</option>
-                                            <option value="ด่วน">🟠 ด่วน</option>
-                                            <option value="ด่วนที่สุด">🔴 ด่วนที่สุด</option>
-                                        </select>
-                                    </div>
-                                    <div>
-                                        <label for="doc-status-filter" class="block text-sm font-bold text-slate-700 mb-1 flex items-center gap-1">
-                                            <i class="fa-solid fa-clock text-amber-500"></i>
-                                            <span>สถานะ</span>
-                                        </label>
-                                        <select id="doc-status-filter"
-                                            class="w-full px-3 py-3 text-base rounded-2xl border-2 border-slate-200 focus:border-hqd-500 outline-none transition bg-slate-50 focus:bg-white text-slate-800 font-semibold cursor-pointer">
-                                            <option value="all">ทั้งหมด</option>
-                                            <option value="glow-yellow">🟡 ใน 3 วัน</option>
-                                            <option value="glow-red">🔴 เกินกำหนด</option>
-                                            <option value="glow-green">🟢 ครบ 100%</option>
-                                            <option value="glow-none">⚪ ปกติ</option>
-                                        </select>
-                                    </div>
-                                </div>
-
-                            </div>
-
-                        </div>
-
-                    </div>
-
-                    <!-- ==================== ADMIN DOCUMENT SORTING ENFORCER BAR ==================== -->
-                    <div id="admin-sort-bar-container"
-                        class="bg-gradient-to-r from-slate-50 via-white to-indigo-50/30 p-5 rounded-3xl border-2 border-slate-200/90 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
-
-                        <!-- Left: Info & Indicator -->
-                        <div class="flex items-center gap-3">
-                            <div
-                                class="w-12 h-12 rounded-2xl bg-hqd-600 text-white flex items-center justify-center text-xl flex-shrink-0 shadow-md shadow-hqd-600/20">
-                                <i class="fa-solid fa-arrow-down-short-wide"></i>
-                            </div>
-                            <div>
-                                <div class="flex items-center gap-2 flex-wrap">
-                                    <h3 class="text-lg sm:text-xl font-bold text-slate-900">
-                                        ลำดับการแสดงเอกสารสำหรับทุกคน</h3>
-                                    <span id="admin-sort-badge-enforced"
-                                        class="text-xs px-2.5 py-0.5 rounded-full bg-hqd-100 text-hqd-800 font-bold border border-hqd-300">
-                                        <i class="fa-solid fa-shield-halved mr-1"></i>สิทธิ์แอดมินกำหนด
-                                    </span>
-                                </div>
-                                <p id="admin-sort-subtitle" class="text-sm text-slate-500 mt-0.5">
-                                    แอดมินสามารถกดปุ่มด้านขวา เพื่อบังคับลำดับเอกสารที่บุคลากรทุกคนจะเห็นในระบบ
-                                </p>
-                            </div>
-                        </div>
-
-                        <!-- Right: Admin Sort Toggle Buttons (Visible for Admin) -->
-                        <div id="admin-sort-buttons-wrapper" class="flex flex-wrap items-center gap-2">
-                            <button type="button" data-sort="date-desc"
-                                class="admin-sort-btn px-4 py-2.5 rounded-xl font-bold text-base transition flex items-center gap-2 cursor-pointer shadow-sm border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
-                                title="เรียงตามวันที่แจ้งจากใหม่สุดไปเก่าสุด">
-                                <i class="fa-solid fa-arrow-down-wide-short text-lg"></i>
-                                <span>วันที่: ใหม่ ➔ เก่า</span>
-                            </button>
-                            <button type="button" data-sort="date-asc"
-                                class="admin-sort-btn px-4 py-2.5 rounded-xl font-bold text-base transition flex items-center gap-2 cursor-pointer shadow-sm border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
-                                title="เรียงตามวันที่แจ้งจากเก่าสุดไปใหม่สุด">
-                                <i class="fa-solid fa-arrow-up-short-wide text-lg"></i>
-                                <span>วันที่: เก่า ➔ ใหม่</span>
-                            </button>
-                            <button type="button" data-sort="priority"
-                                class="admin-sort-btn px-4 py-2.5 rounded-xl font-bold text-base transition flex items-center gap-2 cursor-pointer shadow-sm border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
-                                title="เรียงตามระดับความเร่งด่วน: ด่วนที่สุด > ด่วน > ปกติ">
-                                <i class="fa-solid fa-fire-flame-curved text-rose-500 text-lg"></i>
-                                <span>ความเร่งด่วน</span>
-                            </button>
-                        </div>
-
-                        <!-- User Info Indicator (Visible for Regular User) -->
-                        <div id="user-sort-display-wrapper"
-                            class="hidden flex items-center gap-2 text-slate-700 text-base">
-                            <span class="font-medium text-slate-500">จัดเรียงตาม:</span>
-                            <span id="user-sort-order-label"
-                                class="font-bold text-hqd-800 bg-white px-3.5 py-1.5 rounded-xl border border-slate-300 shadow-sm flex items-center gap-1.5">
-                                <i class="fa-solid fa-arrow-down-wide-short text-hqd-600"></i>
-                                <span>วันที่: ใหม่ ➔ เก่า</span>
-                            </span>
-                        </div>
-
-                    </div>
-
-                    <!-- Document Cards Grid (Large Elder-Friendly Cards) -->
-                    <div id="docs-grid" class="grid grid-cols-1 lg:grid-cols-2 gap-6 sm:gap-8">
-                        <!-- Dynamic Document Cards will be rendered here by app.js -->
-                    </div>
-
-                    <!-- Empty State Container (Dynamic for Pending / Acked / Search) -->
-                    <div id="docs-empty-state" class="hidden">
-                        <!-- Rendered dynamically by app.js -->
-                    </div>
-
-                </section>
-
-
-                <!-- ==================== TAB CONTENT: PERSONNEL MANAGEMENT (ADMIN) ==================== -->
-                <section id="tab-content-users" class="hidden space-y-8">
-
-                    <div class="bg-white rounded-3xl p-6 sm:p-8 shadow-sm border-2 border-slate-200 space-y-6">
-
-                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                            <div>
-                                <h2 class="text-2xl sm:text-3xl font-bold text-slate-900 flex items-center gap-3">
-                                    <i class="fa-solid fa-users text-hqd-600"></i>
-                                    <span>จัดการบุคลากร HQD</span>
-                                </h2>
-                                <p class="text-slate-600 text-lg mt-1">
-                                    จัดการรายชื่อ กำหนดบทบาทสิทธิ์ (Role) และตรวจสอบข้อมูลบุคลากรแบบ Real-time
-                                </p>
-                            </div>
-
-                            <!-- Action Buttons (Export Report & Add Personnel) -->
-                            <div class="flex flex-wrap items-center gap-3">
-                                <button type="button" id="export-report-csv-btn"
-                                    class="px-5 py-3.5 bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 text-lg font-bold rounded-2xl border-2 border-slate-300 hover:border-slate-400 shadow-sm transition flex items-center justify-center gap-2 cursor-pointer"
-                                    title="ส่งออกรายงานสถานะการรับทราบเป็นไฟล์ Excel CSV">
-                                    <i class="fa-solid fa-file-excel text-emerald-600 text-xl"></i>
-                                    <span>ส่งออกรายงาน CSV</span>
-                                </button>
-                                <button type="button" id="open-add-user-modal-btn"
-                                    class="px-6 py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white text-lg font-bold rounded-2xl shadow-md transition flex items-center justify-center gap-2 cursor-pointer">
-                                    <i class="fa-solid fa-user-plus"></i>
-                                    <span>เพิ่มบุคลากรใหม่</span>
-                                </button>
-                            </div>
-                        </div>
-
-                        <!-- Search & Filters -->
-                        <div class="grid grid-cols-1 md:grid-cols-12 gap-4 pt-4 border-t border-slate-100">
-
-                            <!-- Search User Input -->
-                            <div class="md:col-span-6 relative">
-                                <input type="text" id="user-search-input"
-                                    placeholder="ค้นหาด้วยรหัส, ชื่อ-นามสกุล, หรือแผนก..."
-                                    class="w-full pl-12 pr-4 py-3.5 text-lg rounded-2xl border-2 border-slate-200 focus:border-hqd-500 focus:ring-4 focus:ring-hqd-100 outline-none transition bg-slate-50 focus:bg-white" />
-                                <i
-                                    class="fa-solid fa-magnifying-glass absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 text-xl pointer-events-none"></i>
-                            </div>
-
-                            <!-- Filter Department -->
-                            <div class="md:col-span-3">
-                                <select id="user-dept-filter"
-                                    class="w-full px-4 py-3.5 text-lg rounded-2xl border-2 border-slate-200 focus:border-hqd-500 outline-none transition bg-slate-50 focus:bg-white text-slate-800">
-                                    <option value="all">แผนกทั้งหมด</option>
-                                    <!-- Populated dynamically -->
-                                </select>
-                            </div>
-
-                            <!-- Filter Role -->
-                            <div class="md:col-span-3">
-                                <select id="user-role-filter"
-                                    class="w-full px-4 py-3.5 text-lg rounded-2xl border-2 border-slate-200 focus:border-hqd-500 outline-none transition bg-slate-50 focus:bg-white text-slate-800">
-                                    <option value="all">บทบาททั้งหมด</option>
-                                    <option value="admin">Admin (ผู้ดูแลระบบ)</option>
-                                    <option value="user">User (บุคลากรทั่วไป)</option>
-                                </select>
-                            </div>
-
-                        </div>
-
-                        <!-- Personnel Table (Responsive Elder-Friendly) -->
-                        <div class="overflow-x-auto rounded-2xl border-2 border-slate-200">
-                            <table class="w-full text-left border-collapse">
-                                <thead>
-                                    <tr
-                                        class="bg-slate-100 text-slate-800 text-lg font-bold border-b-2 border-slate-200">
-                                        <th class="py-4 px-6">รหัสพนักงาน</th>
-                                        <th class="py-4 px-6">ชื่อ - นามสกุล</th>
-                                        <th class="py-4 px-6">แผนก / ตำแหน่ง</th>
-                                        <th class="py-4 px-6">อีเมลองค์กร</th>
-                                        <th class="py-4 px-6 text-center">บทบาท (Role)</th>
-                                        <th class="py-4 px-6 text-center">จัดการ</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="users-table-body" class="divide-y divide-slate-200 bg-white text-lg">
-                                    <!-- Dynamic rows rendered by app.js -->
-                                </tbody>
-                            </table>
-                        </div>
-
-                        <!-- Users Count Summary -->
-                        <div class="flex items-center justify-between text-base text-slate-500 pt-2">
-                            <div id="users-summary-count">แสดง 0 จากทั้งหมด 0 คน</div>
-                        </div>
-
-                    </div>
-
-                </section>
-
-            </main>
-
-            <!-- Footer -->
-            <footer class="bg-white border-t border-slate-200 py-6 text-center text-slate-500 text-base">
-                <div class="max-w-7xl mx-auto px-4">
-                    <p>© 2026 ระบบเวียนเอกสารองค์กร งานพัฒนาคุณภาพและบริหารความเสี่ยง (HQD) • Two-Way Sync กับ Google
-                        Sheets &
-                        Drive</p>
-                </div>
-            </footer>
-
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2.5">
+            <input type="checkbox" id="login-remember" name="remember" checked class="w-4 h-4 rounded border-slate-300 cursor-pointer" />
+            <label for="login-remember" class="text-sm font-medium text-slate-700 cursor-pointer select-none">
+              จดจำผู้ใช้งานในอุปกรณ์นี้
+            </label>
+          </div>
         </div>
+
+        <button type="submit" id="login-submit-btn"
+          class="w-full py-3 px-5 rounded-xl bg-brand-600 hover:bg-brand-700 active:bg-brand-800 text-white font-semibold transition flex items-center justify-center gap-2 cursor-pointer shadow-sm">
+          <span id="login-submit-text">เข้าสู่ระบบ</span>
+          <i class="fa-solid fa-arrow-right text-sm" id="login-submit-icon" aria-hidden="true"></i>
+        </button>
+      </form>
+
+      <div class="mt-6 pt-5 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+        <span id="login-sync-hint" class="inline-flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+          <span>ฐานข้อมูล Google Sheets พร้อมใช้งาน</span>
+        </span>
+        <span>HQD v4.0</span>
+      </div>
 
     </div>
+  </main>
 
+  <!-- ========================================================================
+       2. MAIN APPLICATION SHELL
+       ======================================================================== -->
+  <div id="main-section" class="hidden flex-1 flex flex-col min-h-screen">
 
-    <!-- ==================== 3. MODALS ==================== -->
+    <!-- Sticky Header -->
+    <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="flex items-center justify-between gap-3 py-3">
 
-    <!-- A. CREATE DOCUMENT MODAL (ADMIN) -->
-    <div id="modal-create-doc"
-        class="modal-overlay hidden fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6"
-        role="dialog" aria-modal="true" aria-labelledby="modal-create-doc-title">
-        <div
-            class="bg-white rounded-3xl shadow-2xl border-2 border-slate-200 w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden animate-scale-up">
+          <!-- Brand -->
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-10 h-10 rounded-xl bg-brand-600 text-white flex items-center justify-center text-lg shrink-0">
+              <i class="fa-solid fa-file-signature" aria-hidden="true"></i>
+            </div>
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="font-bold text-slate-900 text-lg leading-tight truncate">ระบบเวียนเอกสาร HQD</span>
+                <span id="header-mode-pill" class="hidden md:inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-100 text-slate-600">
+                  โหมดผู้รับหนังสือ
+                </span>
+              </div>
+              <p class="text-xs text-slate-500 hidden sm:block truncate">งานพัฒนาคุณภาพและบริหารความเสี่ยง</p>
+            </div>
+          </div>
 
-            <!-- Modal Header -->
-            <div class="px-6 sm:px-8 py-5 border-b-2 border-slate-100 flex items-center justify-between bg-slate-50">
-                <div class="flex items-center gap-3">
-                    <div
-                        class="w-12 h-12 rounded-2xl bg-hqd-600 text-white flex items-center justify-center text-2xl shadow">
-                        <i class="fa-solid fa-file-circle-plus"></i>
-                    </div>
-                    <div>
-                        <h3 id="modal-create-doc-title" class="text-2xl font-bold text-slate-900">สร้างเอกสารเวียนใหม่
-                        </h3>
-                        <p class="text-slate-500 text-base">กรอกข้อมูลและเลือกผู้รับทราบเอกสาร</p>
-                    </div>
-                </div>
-                <button type="button"
-                    class="modal-close-btn p-2 text-slate-400 hover:text-slate-700 text-2xl rounded-xl transition"
-                    data-modal="modal-create-doc" aria-label="ปิดหน้าต่าง">
-                    <i class="fa-solid fa-xmark"></i>
-                </button>
+          <!-- Center Desktop Workspace Mode Switcher (Visible for Admin & Super Admin) -->
+          <nav id="workspace-switcher-desktop" aria-label="สลับโหมดการทำงาน"
+            class="hidden lg:flex items-center gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200">
+            <button type="button" data-mode="inbox" aria-pressed="true" class="mode-switch-btn">
+              <i class="fa-regular fa-envelope text-sm" aria-hidden="true"></i>
+              <span>เอกสารของฉัน</span>
+              <span data-badge="my-unread" class="hidden px-1.5 py-0.5 text-xs rounded-full bg-rose-600 text-white font-bold leading-none">0</span>
+            </button>
+            <button type="button" data-mode="manage-docs" aria-pressed="false" class="mode-switch-btn">
+              <i class="fa-solid fa-paper-plane text-sm" aria-hidden="true"></i>
+              <span>จัดการหนังสือเวียน</span>
+            </button>
+            <button type="button" data-mode="manage-users" aria-pressed="false" class="mode-switch-btn hidden" data-superadmin-only="true">
+              <i class="fa-solid fa-user-shield text-sm" aria-hidden="true"></i>
+              <span>ตั้งค่าผู้ใช้งาน</span>
+            </button>
+          </nav>
+
+          <!-- Right Controls -->
+          <div class="flex items-center gap-2 sm:gap-3 shrink-0">
+
+            <!-- Font Scale Switcher (Elder-Friendly ก / ก+ / ก++) -->
+            <div class="hidden sm:flex items-center bg-slate-100 rounded-lg p-0.5 border border-slate-200" role="group" aria-label="ปรับขนาดตัวอักษร">
+              <button type="button" id="font-size-sm" class="px-2 py-1 text-xs rounded-md font-semibold text-slate-600 hover:text-slate-900 min-h-[34px]" title="ตัวอักษรขนาดมาตรฐาน">ก</button>
+              <button type="button" id="font-size-md" class="px-2 py-1 text-sm rounded-md font-semibold bg-white text-brand-700 shadow-sm min-h-[34px]" title="ตัวอักษรขนาดกลางอ่านสบาย">ก+</button>
+              <button type="button" id="font-size-lg" class="px-2.5 py-1 text-base rounded-md font-semibold text-slate-600 hover:text-slate-900 min-h-[34px]" title="ตัวอักษรขนาดใหญ่พิเศษ">ก++</button>
             </div>
 
-            <!-- Modal Body (Scrollable) -->
-            <div class="p-6 sm:p-8 overflow-y-auto space-y-6 flex-1 text-lg">
+            <!-- Sync Status & Refresh -->
+            <button type="button" id="manual-refresh-btn"
+              class="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs sm:text-sm text-slate-600 transition cursor-pointer min-h-[38px]"
+              title="คลิกเพื่อซิงค์ข้อมูลล่าสุดจาก Google Sheets">
+              <span id="sync-indicator-dot" class="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0"></span>
+              <span id="sync-status-text" class="hidden xl:inline font-medium">ซิงค์ล่าสุดแล้ว</span>
+              <i class="fa-solid fa-arrows-rotate text-slate-400" aria-hidden="true"></i>
+            </button>
 
-                <form id="create-doc-form" class="space-y-6" novalidate>
-
-                    <!-- Document Title & Official Type -->
-                    <div class="grid grid-cols-1 md:grid-cols-12 gap-6">
-                        <div class="md:col-span-8">
-                            <label for="doc-form-title" class="block font-bold text-slate-800 mb-2">
-                                ชื่อเรื่องเอกสาร <span class="text-rose-500">*</span>
-                            </label>
-                            <input type="text" id="doc-form-title"
-                                placeholder="เช่น ประกาศแนวทางการปฏิบัติงานประจำปี 2569"
-                                class="w-full px-5 py-4 text-xl rounded-2xl border-2 border-slate-300 focus:border-hqd-500 focus:ring-4 focus:ring-hqd-100 outline-none transition" />
-                        </div>
-                        <div class="md:col-span-4">
-                            <label for="doc-form-type" class="block font-bold text-slate-800 mb-2">
-                                ประเภทหนังสือราชการ <span class="text-rose-500">*</span>
-                            </label>
-                            <select id="doc-form-type"
-                                class="w-full px-4 py-4 text-lg rounded-2xl border-2 border-slate-300 focus:border-hqd-500 outline-none bg-white transition font-semibold cursor-pointer">
-                                <option value="ประกาศ" selected>📢 ประกาศ (Announcement)</option>
-                                <option value="คำสั่ง">📋 คำสั่ง (Order)</option>
-                                <option value="หนังสือเวียน">📑 หนังสือเวียน (Circular Notice)</option>
-                                <option value="บันทึกข้อความ">📝 บันทึกข้อความ (Memorandum)</option>
-                                <option value="ระเบียบ/ข้อบังคับ">⚖️ ระเบียบ / ข้อบังคับ</option>
-                                <option value="หนังสือทั่วไป">📁 หนังสือราชการทั่วไป</option>
-                            </select>
-                        </div>
-                    </div>
-
-                    <!-- Priority & Dates Row -->
-                    <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-
-                        <!-- Priority (Only 3 levels: ปกติ, ด่วน, ด่วนที่สุด) -->
-                        <div>
-                            <label for="doc-form-priority" class="block font-bold text-slate-800 mb-2">
-                                ระดับความสำคัญ <span class="text-rose-500">*</span>
-                            </label>
-                            <select id="doc-form-priority"
-                                class="w-full px-4 py-3.5 text-lg rounded-2xl border-2 border-slate-300 focus:border-hqd-500 outline-none bg-white transition font-semibold">
-                                <option value="ปกติ">🟢 ปกติ (Normal)</option>
-                                <option value="ด่วน">🟠 ด่วน (Urgent)</option>
-                                <option value="ด่วนที่สุด">🔴 ด่วนที่สุด (Most Urgent)</option>
-                            </select>
-                        </div>
-
-
-                        <!-- Start Date (วัน เดือน ปี) -->
-                        <div>
-                            <label for="doc-form-start-date" class="block font-bold text-slate-800 mb-2">
-                                วันที่เริ่มสื่อสาร (วัน เดือน ปี) <span class="text-rose-500">*</span>
-                            </label>
-                            <input type="date" id="doc-form-start-date"
-                                class="w-full px-4 py-3.5 text-base rounded-2xl border-2 border-slate-300 focus:border-hqd-500 focus:ring-4 focus:ring-hqd-100 outline-none bg-white transition font-semibold text-slate-800 cursor-pointer shadow-sm" />
-                            <div id="doc-form-start-date-display"
-                                class="mt-2 text-sm font-semibold text-hqd-700 bg-hqd-50 px-3 py-1.5 rounded-xl border border-hqd-200 inline-flex items-center gap-2">
-                                <i class="fa-regular fa-calendar text-hqd-600"></i>
-                                <span class="date-text">-</span>
-                            </div>
-                        </div>
-
-                        <!-- End Date (Deadline) (วัน เดือน ปี) -->
-                        <div>
-                            <label for="doc-form-end-date" class="block font-bold text-slate-800 mb-2">
-                                วันที่สิ้นสุด (วัน เดือน ปี) <span class="text-rose-500">*</span>
-                            </label>
-                            <input type="date" id="doc-form-end-date"
-                                class="w-full px-4 py-3.5 text-base rounded-2xl border-2 border-slate-300 focus:border-hqd-500 focus:ring-4 focus:ring-hqd-100 outline-none bg-white transition font-semibold text-slate-800 cursor-pointer shadow-sm" />
-                            <div id="doc-form-end-date-display"
-                                class="mt-2 text-sm font-semibold text-rose-700 bg-rose-50 px-3 py-1.5 rounded-xl border border-rose-200 inline-flex items-center gap-2">
-                                <i class="fa-regular fa-calendar-check text-rose-600"></i>
-                                <span class="date-text">-</span>
-                            </div>
-                        </div>
-
-
-                    </div>
-
-                    <!-- File Upload (PDF / Image) -->
-                    <div>
-                        <label class="block font-bold text-slate-800 mb-2">
-                            แนบไฟล์เอกสาร (PDF หรือ รูปภาพ) <span class="text-rose-500">*</span>
-                        </label>
-                        <div id="file-drop-zone"
-                            class="border-3 border-dashed border-slate-300 hover:border-hqd-500 rounded-3xl p-6 text-center cursor-pointer bg-slate-50 hover:bg-hqd-50/50 transition">
-                            <input type="file" id="doc-form-file" accept=".pdf,image/*" class="hidden" />
-                            <div id="file-drop-prompt">
-                                <i class="fa-solid fa-cloud-arrow-up text-4xl text-hqd-600 mb-3"></i>
-                                <div class="text-xl font-bold text-slate-800">คลิกเพื่อเลือกไฟล์ หรือลากไฟล์มาวางที่นี่
-                                </div>
-                                <div class="text-base text-slate-500 mt-1">รองรับไฟล์ PDF, JPG, PNG (สูงสุด 10MB)</div>
-                            </div>
-                            <div id="file-selected-info"
-                                class="hidden flex items-center justify-between p-4 bg-white rounded-2xl border-2 border-hqd-300">
-                                <div class="flex items-center gap-3 text-left">
-                                    <i class="fa-solid fa-file-pdf text-3xl text-rose-500" id="file-preview-icon"></i>
-                                    <div>
-                                        <div id="file-name-display"
-                                            class="font-bold text-slate-800 truncate max-w-xs sm:max-w-md">
-                                            filename.pdf</div>
-                                        <div id="file-size-display" class="text-sm text-slate-500">1.2 MB</div>
-                                    </div>
-                                </div>
-                                <button type="button" id="remove-file-btn"
-                                    class="p-2 text-rose-500 hover:text-rose-700 text-xl" title="ลบไฟล์">
-                                    <i class="fa-solid fa-trash-can"></i>
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Target Audience Selection -->
-                    <div class="p-6 bg-slate-50 rounded-3xl border-2 border-slate-200 space-y-4">
-                        <label class="block font-bold text-xl text-slate-900">
-                            กลุ่มเป้าหมายผู้รับเอกสาร <span class="text-rose-500">*</span>
-                        </label>
-
-                        <div class="flex flex-wrap gap-6 text-xl">
-                            <label
-                                class="inline-flex items-center gap-3 cursor-pointer p-3 rounded-2xl hover:bg-white border-2 border-transparent hover:border-slate-300 transition">
-                                <input type="radio" name="targetType" value="all" checked
-                                    class="w-6 h-6 text-hqd-600 focus:ring-hqd-500" />
-                                <span class="font-semibold text-slate-800">ส่งทุกคนในองค์กร (All Staff) <span id="target-all-hint" class="text-sm font-normal text-slate-500"></span></span>
-                            </label>
-
-                            <label
-                                class="inline-flex items-center gap-3 cursor-pointer p-3 rounded-2xl hover:bg-white border-2 border-transparent hover:border-slate-300 transition">
-                                <input type="radio" name="targetType" value="specific"
-                                    class="w-6 h-6 text-hqd-600 focus:ring-hqd-500" />
-                                <span class="font-semibold text-slate-800">ระบุบุคคล (Specific Personnel)</span>
-                            </label>
-                        </div>
-
-                        <!-- Specific Personnel Checkbox Grid (Constraint: All pre-checked by default!) -->
-                        <div id="specific-users-container"
-                            class="hidden mt-4 pt-4 border-t-2 border-slate-200 space-y-4">
-
-                            <div
-                                class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200">
-                                <span class="text-base text-slate-600 font-medium">
-                                    <i class="fa-solid fa-circle-check text-emerald-600 mr-1"></i>
-                                    ระบบเลือกบุคลากรทุกคนไว้ล่วงหน้าแล้ว
-                                    ให้คลิกเอาเครื่องหมายถูกออกเฉพาะคนที่ไม่เกี่ยวข้อง
-                                </span>
-                                <div class="flex gap-2">
-                                    <button type="button" id="select-all-users-btn"
-                                        class="px-3 py-1.5 text-base font-semibold text-hqd-700 bg-hqd-50 hover:bg-hqd-100 rounded-xl transition">
-                                        เลือกทุกคน
-                                    </button>
-                                    <button type="button" id="deselect-all-users-btn"
-                                        class="px-3 py-1.5 text-base font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-xl transition">
-                                        ยกเลิกทั้งหมด
-                                    </button>
-                                </div>
-                            </div>
-
-                            <!-- Quick Department Selection Chips -->
-                            <div class="bg-white p-4 rounded-2xl border border-slate-200 space-y-2">
-                                <label class="block text-sm font-bold text-slate-700">
-                                    <i class="fa-solid fa-layer-group text-hqd-600 mr-1.5"></i>
-                                    เลือกด่วนตามแผนก (คลิกเพื่อเลือกหรือยกเลิกทั้งแผนก):
-                                </label>
-                                <div id="target-dept-chips" class="flex flex-wrap gap-2 pt-1">
-                                    <!-- Populated dynamically by app.js renderTargetDeptChips -->
-                                </div>
-                            </div>
-
-                            <!-- Quick search in modal -->
-                            <input type="text" id="modal-user-search-input"
-                                placeholder="พิมพ์ค้นหาชื่อ หรือแผนกในรายการนี้..."
-                                class="w-full px-4 py-3 text-base rounded-xl border border-slate-300 outline-none focus:border-hqd-500" />
-
-                            <!-- The Checkbox Grid -->
-                            <div id="target-users-grid"
-                                class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 max-h-64 overflow-y-auto p-2 border-2 border-slate-200 rounded-2xl bg-white">
-                                <!-- Checkboxes dynamically generated by app.js -->
-                            </div>
-                            <div class="text-sm text-slate-500 text-right" id="target-count-indicator">
-                                เลือกแล้ว 0 คน
-                            </div>
-
-                        </div>
-
-                    </div>
-
-                    <!-- Upload / Save Progress Bar -->
-                    <div id="create-doc-progress" class="hidden w-full bg-slate-100 rounded-full h-3 overflow-hidden">
-                        <div class="bg-hqd-600 h-full w-full animate-pulse"></div>
-                    </div>
-
-                </form>
-
+            <!-- Logged-in User Profile -->
+            <div class="flex items-center gap-2.5 pl-2 border-l border-slate-200">
+              <div class="w-9 h-9 rounded-full bg-brand-50 text-brand-700 border border-brand-200 flex items-center justify-center font-bold text-sm shrink-0">
+                <span id="header-avatar-initial">ธ</span>
+              </div>
+              <div class="hidden md:block text-left leading-tight">
+                <div id="header-user-name" class="text-sm font-semibold text-slate-900 truncate max-w-[150px]">นาย ธนพล จันทรพร</div>
+                <div id="header-user-meta" class="text-xs text-slate-500 truncate max-w-[150px]">Super Admin</div>
+              </div>
             </div>
 
-            <!-- Modal Footer -->
-            <div class="px-6 sm:px-8 py-5 border-t-2 border-slate-100 bg-slate-50 flex items-center justify-end gap-4">
-                <button type="button"
-                    class="modal-close-btn px-6 py-3.5 text-lg font-bold text-slate-600 hover:bg-slate-200 rounded-2xl transition"
-                    data-modal="modal-create-doc">
-                    ยกเลิก
-                </button>
-                <button type="submit" form="create-doc-form" id="create-doc-submit-btn"
-                    class="px-8 py-3.5 text-xl font-bold text-white bg-hqd-600 hover:bg-hqd-700 rounded-2xl shadow-lg shadow-hqd-600/30 transition flex items-center gap-3 cursor-pointer">
-                    <span id="create-doc-btn-text">บันทึกและเวียนเอกสาร</span>
-                    <i class="fa-solid fa-paper-plane" id="create-doc-btn-icon"></i>
-                </button>
-            </div>
+            <!-- Logout -->
+            <button type="button" id="logout-btn"
+              class="px-3 py-1.5 rounded-lg border border-slate-200 hover:border-rose-300 hover:bg-rose-50 text-slate-600 hover:text-rose-700 text-sm font-medium transition inline-flex items-center gap-1.5 cursor-pointer min-h-[38px]"
+              title="สลับผู้ใช้งาน / ออกจากระบบ">
+              <i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i>
+              <span class="hidden sm:inline">ออก</span>
+            </button>
 
+          </div>
         </div>
+
+        <!-- Mobile / Tablet Workspace Mode Switcher + Mobile Font Sizer -->
+        <div id="mobile-subbar" class="flex lg:hidden items-center justify-between gap-2 pb-2.5 pt-1 border-t border-slate-100 overflow-x-auto">
+          <nav id="workspace-switcher-mobile" aria-label="สลับโหมดการทำงาน"
+            class="hidden flex items-center gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200 overflow-x-auto">
+            <button type="button" data-mode="inbox" aria-pressed="true" class="mode-switch-btn">
+              <i class="fa-regular fa-envelope text-sm" aria-hidden="true"></i>
+              <span>เอกสารของฉัน</span>
+              <span data-badge="my-unread" class="hidden px-1.5 py-0.5 text-xs rounded-full bg-rose-600 text-white font-bold leading-none">0</span>
+            </button>
+            <button type="button" data-mode="manage-docs" aria-pressed="false" class="mode-switch-btn">
+              <i class="fa-solid fa-paper-plane text-sm" aria-hidden="true"></i>
+              <span>จัดการหนังสือ</span>
+            </button>
+            <button type="button" data-mode="manage-users" aria-pressed="false" class="mode-switch-btn hidden" data-superadmin-only="true">
+              <i class="fa-solid fa-user-shield text-sm" aria-hidden="true"></i>
+              <span>ตั้งค่าผู้ใช้</span>
+            </button>
+          </nav>
+
+          <div class="flex sm:hidden items-center bg-slate-100 rounded-lg p-0.5 border border-slate-200 ml-auto shrink-0" role="group" aria-label="ปรับขนาดตัวอักษร">
+            <button type="button" data-font-mobile="sm" class="px-2 py-1 text-xs rounded-md font-semibold text-slate-600 min-h-[34px]">ก</button>
+            <button type="button" data-font-mobile="md" class="px-2 py-1 text-sm rounded-md font-semibold bg-white text-brand-700 shadow-sm min-h-[34px]">ก+</button>
+            <button type="button" data-font-mobile="lg" class="px-2 py-1 text-base rounded-md font-semibold text-slate-600 min-h-[34px]">ก++</button>
+          </div>
+        </div>
+
+      </div>
+    </header>
+
+    <!-- Super Admin Notice when Apps Script has not been updated to v4 yet -->
+    <div id="gas-upgrade-banner" class="hidden bg-amber-50 border-b border-amber-200">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex flex-wrap items-center justify-between gap-2 text-sm text-amber-900">
+        <div class="flex items-center gap-2">
+          <i class="fa-solid fa-circle-info text-amber-600" aria-hidden="true"></i>
+          <span>ตรวจพบว่า Google Apps Script หลังบ้านยังเป็นเวอร์ชันเก่า กรุณานำโค้ดจากไฟล์ <strong>Code.gs</strong> ไปวางใน Apps Script แล้วกด Run <strong>setupSystem</strong> เพื่อเปิดใช้งานฟีเจอร์แนบหลายไฟล์และสิทธิ์ 3 ระดับอย่างสมบูรณ์</span>
+        </div>
+      </div>
     </div>
 
+    <!-- Main Workspace Container -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
 
-    <!-- B. TRACKING OVERVIEW MODAL (ADMIN) -->
-    <div id="modal-tracking"
-        class="modal-overlay hidden fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6"
-        role="dialog" aria-modal="true" aria-labelledby="modal-tracking-title">
-        <div
-            class="bg-white rounded-3xl shadow-2xl border-2 border-slate-200 w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden animate-scale-up">
+      <!-- ====================================================================
+           WORKSPACE 1: เอกสารของฉัน (Personal Recipient Dashboard & Inbox)
+           ==================================================================== -->
+      <section id="view-inbox" aria-labelledby="inbox-heading" class="space-y-6">
 
-            <!-- Modal Header -->
-            <div class="px-6 sm:px-8 py-5 border-b-2 border-slate-100 flex items-center justify-between bg-slate-50">
-                <div class="flex items-center gap-3">
-                    <div
-                        class="w-12 h-12 rounded-2xl bg-purple-600 text-white flex items-center justify-center text-2xl shadow">
-                        <i class="fa-solid fa-chart-pie"></i>
-                    </div>
-                    <div>
-                        <h3 id="modal-tracking-title" class="text-2xl font-bold text-slate-900">ภาพรวมสถานะการรับทราบ
-                        </h3>
-                        <p id="modal-tracking-subtitle" class="text-slate-500 text-base truncate max-w-sm sm:max-w-xl">
-                            ชื่อเอกสาร...
-                        </p>
-                    </div>
-                </div>
-                <button type="button"
-                    class="modal-close-btn p-2 text-slate-400 hover:text-slate-700 text-2xl rounded-xl transition"
-                    data-modal="modal-tracking" aria-label="ปิดหน้าต่าง">
-                    <i class="fa-solid fa-xmark"></i>
+        <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+          <div>
+            <h1 id="inbox-heading" class="text-2xl font-bold text-slate-900">กล่องเอกสารเวียนของฉัน</h1>
+            <p id="inbox-welcome-sub" class="text-sm sm:text-base text-slate-600 mt-0.5">
+              ติดตามสถานะการอ่านหนังสือเวียนที่ส่งถึงท่าน และค้นหาเอกสารที่อ่านแล้วได้ตลอดเวลา
+            </p>
+          </div>
+        </div>
+
+        <!-- Personal Reading Status Dashboard Cards -->
+        <div id="inbox-kpi-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <!-- Rendered by app.js -->
+        </div>
+
+        <!-- Tabs + Search & Filters Card -->
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+
+          <!-- Tabs: ยังไม่อ่าน | อ่านแล้ว | ทั้งหมดของฉัน -->
+          <div class="px-4 sm:px-6 pt-2 bg-slate-50/70">
+            <div class="clean-tablist" role="tablist" aria-label="กรองตามสถานะการอ่านของฉัน">
+              <button type="button" role="tab" id="inbox-tab-unread" data-inbox-tab="unread" aria-selected="true" class="clean-tab">
+                <span>ยังไม่อ่าน</span>
+                <span id="inbox-count-unread" class="px-2 py-0.5 text-xs rounded-full bg-rose-100 text-rose-800 font-bold">0</span>
+              </button>
+              <button type="button" role="tab" id="inbox-tab-read" data-inbox-tab="read" aria-selected="false" class="clean-tab">
+                <span>อ่านแล้ว (ประวัติย้อนหลัง)</span>
+                <span id="inbox-count-read" class="px-2 py-0.5 text-xs rounded-full bg-emerald-100 text-emerald-800 font-bold">0</span>
+              </button>
+              <button type="button" role="tab" id="inbox-tab-all" data-inbox-tab="all" aria-selected="false" class="clean-tab">
+                <span>ทั้งหมดของฉัน</span>
+                <span id="inbox-count-all" class="px-2 py-0.5 text-xs rounded-full bg-slate-200 text-slate-700 font-bold">0</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Search & Filter Controls -->
+          <search aria-label="ค้นหาเอกสารเวียนของฉัน" class="p-4 sm:p-5 space-y-3.5">
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-3">
+
+              <div class="md:col-span-5 relative">
+                <label for="inbox-search-input" class="visually-hidden">ค้นหาเอกสาร</label>
+                <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" aria-hidden="true"></i>
+                <input
+                  type="search"
+                  id="inbox-search-input"
+                  name="q"
+                  placeholder="ค้นหาชื่อเรื่อง, รหัสเอกสาร, หรือหมายเหตุ..."
+                  autocorrect="off"
+                  spellcheck="false"
+                  class="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:border-brand-600 outline-none transition text-sm sm:text-base"
+                />
+              </div>
+
+              <div class="md:col-span-3">
+                <label for="inbox-type-filter" class="visually-hidden">ประเภทหนังสือราชการ</label>
+                <select id="inbox-type-filter" name="docType"
+                  class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-800 focus:border-brand-600 outline-none text-sm sm:text-base cursor-pointer">
+                  <option value="all">ประเภทหนังสือทั้งหมด</option>
+                  <option value="หนังสือเวียน">หนังสือเวียน</option>
+                  <option value="ประกาศ">ประกาศ</option>
+                  <option value="คำสั่ง">คำสั่ง</option>
+                  <option value="บันทึกข้อความ">บันทึกข้อความ</option>
+                  <option value="ระเบียบ/ข้อบังคับ">ระเบียบ / ข้อบังคับ</option>
+                  <option value="หนังสือทั่วไป">หนังสือราชการทั่วไป</option>
+                </select>
+              </div>
+
+              <div class="md:col-span-2">
+                <label for="inbox-priority-filter" class="visually-hidden">ระดับความเร่งด่วน</label>
+                <select id="inbox-priority-filter" name="priority"
+                  class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-800 focus:border-brand-600 outline-none text-sm sm:text-base cursor-pointer">
+                  <option value="all">ทุกความสำคัญ</option>
+                  <option value="ปกติ">ปกติ</option>
+                  <option value="ด่วน">ด่วน</option>
+                  <option value="ด่วนที่สุด">ด่วนที่สุด</option>
+                </select>
+              </div>
+
+              <div class="md:col-span-2">
+                <label for="inbox-sort-select" class="visually-hidden">เรียงลำดับ</label>
+                <select id="inbox-sort-select" name="sort"
+                  class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-800 focus:border-brand-600 outline-none text-sm sm:text-base cursor-pointer">
+                  <option value="system">เรียงตามค่าเริ่มต้น</option>
+                  <option value="date-desc">ใหม่ล่าสุดก่อน</option>
+                  <option value="priority">ด่วนที่สุดก่อน</option>
+                  <option value="deadline">ใกล้ครบกำหนดก่อน</option>
+                  <option value="date-asc">เก่าไปใหม่</option>
+                </select>
+              </div>
+
+            </div>
+
+            <!-- Compact Status Legend & Filter Reset -->
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs sm:text-sm text-slate-500">
+              <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <span class="font-medium text-slate-600">สัญลักษณ์กรอบสี:</span>
+                <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>อ่านรับทราบแล้ว</span>
+                <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>ครบกำหนดใน 3 วัน</span>
+                <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>เกินกำหนด</span>
+              </div>
+              <div class="flex items-center gap-3">
+                <span id="inbox-result-summary" class="font-medium text-slate-700"></span>
+                <button type="button" id="inbox-reset-btn" class="hidden text-brand-600 hover:text-brand-800 font-semibold cursor-pointer min-h-0 py-0.5">
+                  ล้างตัวกรอง
                 </button>
+              </div>
             </div>
-
-            <!-- Tracking Summary Counters -->
-            <div class="p-6 bg-slate-50 border-b border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-4">
-
-                <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-4">
-                    <div
-                        class="w-12 h-12 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center text-2xl font-bold">
-                        <i class="fa-solid fa-users"></i>
-                    </div>
-                    <div>
-                        <div class="text-sm text-slate-500 font-semibold">กลุ่มเป้าหมายทั้งหมด</div>
-                        <div id="track-total-count" class="text-3xl font-bold text-slate-900">0</div>
-                    </div>
-                </div>
-
-                <div class="bg-white p-4 rounded-2xl border border-emerald-200 shadow-sm flex items-center gap-4">
-                    <div
-                        class="w-12 h-12 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center text-2xl font-bold">
-                        <i class="fa-solid fa-check-double"></i>
-                    </div>
-                    <div>
-                        <div class="text-sm text-emerald-700 font-semibold">ผู้ที่รับทราบแล้ว</div>
-                        <div id="track-ack-count" class="text-3xl font-bold text-emerald-600">0</div>
-                    </div>
-                </div>
-
-                <div class="bg-white p-4 rounded-2xl border border-rose-200 shadow-sm flex items-center gap-4">
-                    <div
-                        class="w-12 h-12 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center text-2xl font-bold">
-                        <i class="fa-solid fa-clock"></i>
-                    </div>
-                    <div>
-                        <div class="text-sm text-rose-700 font-semibold">ผู้ที่ยังไม่อ่าน</div>
-                        <div id="track-pending-count" class="text-3xl font-bold text-rose-600">0</div>
-                    </div>
-                </div>
-
-            </div>
-
-            <!-- Tracking Tabs & Lists (Elder-Friendly Dual Tabs) -->
-            <div class="flex-1 overflow-y-auto p-6 space-y-6">
-
-                <!-- Toggle Tabs -->
-                <div class="flex border-b-2 border-slate-200 gap-4">
-                    <button type="button" id="track-tab-ack-btn"
-                        class="pb-3 text-xl font-bold border-b-4 border-emerald-500 text-emerald-700 flex items-center gap-2 transition">
-                        <i class="fa-solid fa-circle-check"></i>
-                        <span>ผู้ที่รับทราบแล้ว</span>
-                        <span id="track-tab-ack-badge"
-                            class="px-2.5 py-0.5 text-sm rounded-full bg-emerald-100 text-emerald-800">0</span>
-                    </button>
-
-                    <button type="button" id="track-tab-pending-btn"
-                        class="pb-3 text-xl font-bold border-b-4 border-transparent text-slate-500 hover:text-slate-800 flex items-center gap-2 transition">
-                        <i class="fa-solid fa-circle-xmark"></i>
-                        <span>ผู้ที่ยังไม่อ่าน</span>
-                        <span id="track-tab-pending-badge"
-                            class="px-2.5 py-0.5 text-sm rounded-full bg-rose-100 text-rose-800">0</span>
-                    </button>
-                </div>
-
-                <!-- Tab 1: Acknowledged Users List -->
-                <div id="track-list-ack" class="space-y-3">
-                    <!-- Populated dynamically -->
-                </div>
-
-                <!-- Tab 2: Pending Unread Users List -->
-                <div id="track-list-pending" class="hidden space-y-3">
-                    <!-- Populated dynamically -->
-                </div>
-
-            </div>
-
-            <!-- Modal Footer -->
-            <div class="px-6 sm:px-8 py-4 border-t-2 border-slate-100 bg-slate-50 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-                <div class="flex items-center gap-2 flex-wrap">
-                    <button type="button" id="copy-unread-btn"
-                        class="px-4 py-2.5 text-base font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-xl transition flex items-center gap-2">
-                        <i class="fa-solid fa-copy"></i>
-                        <span>คัดลอกรายชื่อผู้ยังไม่อ่าน</span>
-                    </button>
-                    <button type="button" id="export-tracking-csv-btn"
-                        class="px-4 py-2.5 text-base font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-xl transition flex items-center gap-2">
-                        <i class="fa-solid fa-file-excel text-emerald-600"></i>
-                        <span>ส่งออก CSV</span>
-                    </button>
-                </div>
-                <button type="button"
-                    class="modal-close-btn px-6 py-2.5 text-lg font-bold text-slate-700 bg-slate-200 hover:bg-slate-300 rounded-xl transition"
-                    data-modal="modal-tracking">
-                    ปิด
-                </button>
-            </div>
+          </search>
 
         </div>
-    </div>
+
+        <!-- Personal Document Cards Grid -->
+        <div id="inbox-docs-grid" class="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5"></div>
+        <div id="inbox-empty-state" class="hidden"></div>
+
+      </section>
 
 
-    <!-- C. ADD / EDIT PERSONNEL MODAL (ADMIN) -->
-    <div id="modal-user-form"
-        class="modal-overlay hidden fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6"
-        role="dialog" aria-modal="true">
-        <div
-            class="bg-white rounded-3xl shadow-2xl border-2 border-slate-200 w-full max-w-xl overflow-hidden animate-scale-up">
+      <!-- ====================================================================
+           WORKSPACE 2: จัดการและติดตามหนังสือเวียน (Admin & Super Admin)
+           ==================================================================== -->
+      <section id="view-manage-docs" aria-labelledby="manage-docs-heading" class="hidden space-y-6">
 
-            <!-- Header -->
-            <div class="px-6 sm:px-8 py-5 border-b-2 border-slate-100 flex items-center justify-between bg-slate-50">
-                <h3 id="modal-user-form-title" class="text-2xl font-bold text-slate-900">เพิ่มบุคลากรใหม่</h3>
-                <button type="button"
-                    class="modal-close-btn p-2 text-slate-400 hover:text-slate-700 text-2xl rounded-xl transition"
-                    data-modal="modal-user-form">
-                    <i class="fa-solid fa-xmark"></i>
-                </button>
+        <!-- Workspace Header & Primary Actions -->
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <div class="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-700 bg-brand-50 border border-brand-200 px-2.5 py-0.5 rounded-md mb-1.5">
+              <i class="fa-solid fa-briefcase" aria-hidden="true"></i>
+              <span>โหมดจัดการหนังสือเวียน (สำหรับผู้ส่งหนังสือ)</span>
+            </div>
+            <h1 id="manage-docs-heading" class="text-2xl font-bold text-slate-900">บริหารจัดการและติดตามหนังสือเวียน</h1>
+            <p class="text-sm sm:text-base text-slate-600 mt-0.5">
+              อัปโหลดเอกสารส่งให้ทุกคนหรือรายบุคคล และตรวจสอบรายชื่อผู้ที่อ่านแล้วหรือยังไม่อ่าน
+            </p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2.5">
+            <div class="flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-3 py-1">
+              <label for="admin-sort-default-select" class="text-xs font-semibold text-slate-500 whitespace-nowrap">ค่าเริ่มต้นการเรียง:</label>
+              <select id="admin-sort-default-select" class="text-sm font-semibold text-slate-800 bg-transparent outline-none cursor-pointer min-h-[36px]">
+                <option value="date-desc">วันที่ใหม่ ➔ เก่า</option>
+                <option value="priority">ความเร่งด่วน</option>
+                <option value="date-asc">วันที่เก่า ➔ ใหม่</option>
+              </select>
             </div>
 
-            <!-- Form -->
-            <form id="user-mgmt-form" class="p-6 sm:p-8 space-y-5 text-lg">
-                <input type="hidden" id="user-form-mode" value="add" />
+            <button type="button" id="export-all-csv-btn"
+              class="px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 font-semibold text-sm sm:text-base inline-flex items-center gap-2 transition cursor-pointer shadow-sm">
+              <i class="fa-solid fa-file-csv text-emerald-600" aria-hidden="true"></i>
+              <span>ส่งออกรายงานรวม</span>
+            </button>
 
-                <div>
-                    <label for="user-form-id" class="block font-bold text-slate-800 mb-2">
-                        รหัสพนักงาน (ID) <span class="text-rose-500">*</span>
-                    </label>
-                    <input type="text" id="user-form-id" required placeholder="เช่น 030112"
-                        class="w-full px-4 py-3.5 text-lg rounded-2xl border-2 border-slate-300 focus:border-hqd-500 outline-none" />
+            <button type="button" id="open-create-doc-btn"
+              class="px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold text-sm sm:text-base inline-flex items-center gap-2 transition cursor-pointer shadow-sm">
+              <i class="fa-solid fa-plus" aria-hidden="true"></i>
+              <span>ส่งหนังสือเวียนใหม่</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Organization-wide KPI Summary Cards -->
+        <div id="manage-kpi-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5"></div>
+
+        <!-- Sub-view Tabs: ติดตามรายเรื่อง vs ติดตามรายบุคคล -->
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="px-4 sm:px-6 pt-2 bg-slate-50/70">
+            <div class="clean-tablist" role="tablist" aria-label="มุมมองการติดตามการอ่าน">
+              <button type="button" role="tab" id="manage-subtab-docs" data-manage-tab="docs" aria-selected="true" class="clean-tab">
+                <i class="fa-regular fa-folder-open text-sm" aria-hidden="true"></i>
+                <span>ติดตามรายเอกสาร</span>
+                <span id="manage-count-docs" class="px-2 py-0.5 text-xs rounded-full bg-slate-200 text-slate-800 font-bold">0</span>
+              </button>
+              <button type="button" role="tab" id="manage-subtab-staff" data-manage-tab="staff" aria-selected="false" class="clean-tab">
+                <i class="fa-solid fa-users-viewfinder text-sm" aria-hidden="true"></i>
+                <span>ติดตามรายบุคคล (ใครอ่าน/ค้างเท่าไหร่)</span>
+                <span id="manage-count-staff" class="px-2 py-0.5 text-xs rounded-full bg-slate-200 text-slate-800 font-bold">0</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Panel A: Document-by-Document Management & Tracking -->
+          <div id="manage-panel-docs" role="tabpanel" aria-labelledby="manage-subtab-docs">
+            <div class="p-4 sm:p-5 border-b border-slate-100">
+              <search aria-label="ค้นหาหนังสือเวียนในระบบ" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
+                <div class="lg:col-span-4 relative">
+                  <label for="manage-doc-search" class="visually-hidden">ค้นหาหนังสือเวียน</label>
+                  <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" aria-hidden="true"></i>
+                  <input type="search" id="manage-doc-search" placeholder="ค้นหาชื่อเรื่อง, รหัสเอกสาร, ผู้สร้าง..."
+                    autocorrect="off" spellcheck="false"
+                    class="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm sm:text-base focus:border-brand-600 outline-none" />
                 </div>
 
-                <div>
-                    <label for="user-form-name" class="block font-bold text-slate-800 mb-2">
-                        ชื่อ - นามสกุล <span class="text-rose-500">*</span>
-                    </label>
-                    <input type="text" id="user-form-name" required placeholder="เช่น นาย สมชาย ใจดี"
-                        class="w-full px-4 py-3.5 text-lg rounded-2xl border-2 border-slate-300 focus:border-hqd-500 outline-none" />
+                <div class="lg:col-span-3">
+                  <label for="manage-doc-type-filter" class="visually-hidden">ประเภทหนังสือ</label>
+                  <select id="manage-doc-type-filter" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm sm:text-base outline-none cursor-pointer">
+                    <option value="all">ทุกประเภทหนังสือ</option>
+                    <option value="หนังสือเวียน">หนังสือเวียน</option>
+                    <option value="ประกาศ">ประกาศ</option>
+                    <option value="คำสั่ง">คำสั่ง</option>
+                    <option value="บันทึกข้อความ">บันทึกข้อความ</option>
+                    <option value="ระเบียบ/ข้อบังคับ">ระเบียบ / ข้อบังคับ</option>
+                    <option value="หนังสือทั่วไป">หนังสือราชการทั่วไป</option>
+                  </select>
                 </div>
 
-                <div>
-                    <label for="user-form-dept" class="block font-bold text-slate-800 mb-2">
-                        แผนก / ตำแหน่ง <span class="text-rose-500">*</span>
-                    </label>
-                    <input type="text" id="user-form-dept" list="dept-suggestions" required placeholder="เช่น พยาบาล, นักวิชาการพัฒนาคุณภาพ"
-                        class="w-full px-4 py-3.5 text-lg rounded-2xl border-2 border-slate-300 focus:border-hqd-500 outline-none" />
-                    <datalist id="dept-suggestions"></datalist>
+                <div class="lg:col-span-2">
+                  <label for="manage-doc-target-filter" class="visually-hidden">กลุ่มผู้รับ</label>
+                  <select id="manage-doc-target-filter" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm sm:text-base outline-none cursor-pointer">
+                    <option value="all">ทุกกลุ่มผู้รับ</option>
+                    <option value="everyone">ส่งทุกคนในหน่วยงาน</option>
+                    <option value="specific">ส่งเฉพาะบางคน</option>
+                  </select>
                 </div>
 
-                <div>
-                    <label for="user-form-email" class="block font-bold text-slate-800 mb-2">
-                        อีเมลองค์กร (Corporate Email)
-                    </label>
-                    <input type="email" id="user-form-email" placeholder="เช่น somchai@hospital.org"
-                        class="w-full px-4 py-3.5 text-lg rounded-2xl border-2 border-slate-300 focus:border-hqd-500 outline-none" />
+                <div class="lg:col-span-3 flex items-center gap-2">
+                  <label for="manage-doc-state-filter" class="visually-hidden">สถานะการอ่าน</label>
+                  <select id="manage-doc-state-filter" class="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm sm:text-base outline-none cursor-pointer">
+                    <option value="all">ทุกสถานะการอ่าน</option>
+                    <option value="incomplete">ยังอ่านไม่ครบ</option>
+                    <option value="complete">อ่านครบ 100% แล้ว</option>
+                    <option value="due-soon">ใกล้ครบกำหนด (≤ 3 วัน)</option>
+                    <option value="overdue">เกินกำหนดและยังค้างอ่าน</option>
+                  </select>
+                  <button type="button" id="manage-doc-reset-btn" class="hidden px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-100 text-xs font-semibold text-slate-600 shrink-0" title="ล้างตัวกรอง">
+                    ล้าง
+                  </button>
+                </div>
+              </search>
+            </div>
+          </div>
+
+          <!-- Panel B: Person-by-Person Reading Progress Table -->
+          <div id="manage-panel-staff" role="tabpanel" aria-labelledby="manage-subtab-staff" hidden>
+            <div class="p-4 sm:p-5 space-y-4">
+              <search aria-label="ค้นหาและกรองสถานะการอ่านรายบุคคล" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
+                <div class="lg:col-span-4 relative">
+                  <label for="staff-track-search" class="visually-hidden">ค้นหาชื่อหรือรหัสพนักงาน</label>
+                  <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" aria-hidden="true"></i>
+                  <input type="search" id="staff-track-search" placeholder="ค้นหาชื่อ, รหัสพนักงาน, กลุ่มงาน..."
+                    autocorrect="off" spellcheck="false"
+                    class="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm sm:text-base focus:border-brand-600 outline-none" />
                 </div>
 
-                <div>
-                    <label for="user-form-role" class="block font-bold text-slate-800 mb-2">
-                        บทบาทในระบบ (Role) <span class="text-rose-500">*</span>
-                    </label>
-                    <select id="user-form-role" required
-                        class="w-full px-4 py-3.5 text-lg rounded-2xl border-2 border-slate-300 focus:border-hqd-500 outline-none bg-white">
-                        <option value="user">User (บุคลากรทั่วไป)</option>
-                        <option value="admin">Admin (ผู้ดูแลระบบ)</option>
-                    </select>
+                <div class="lg:col-span-3">
+                  <label for="staff-track-dept-filter" class="visually-hidden">กรองตามกลุ่มงาน</label>
+                  <select id="staff-track-dept-filter" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm sm:text-base outline-none cursor-pointer">
+                    <option value="all">ทุกกลุ่มงาน / ตำแหน่ง</option>
+                  </select>
                 </div>
 
-                <!-- Footer Buttons -->
-                <div class="pt-4 flex items-center justify-end gap-3 border-t border-slate-100">
-                    <button type="button"
-                        class="modal-close-btn px-6 py-3 text-lg font-bold text-slate-600 hover:bg-slate-200 rounded-2xl transition"
-                        data-modal="modal-user-form">
-                        ยกเลิก
-                    </button>
-                    <button type="submit" id="user-form-submit-btn"
-                        class="px-8 py-3 text-xl font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-2xl shadow-lg transition flex items-center gap-2 cursor-pointer">
-                        <span>บันทึกข้อมูล</span>
-                        <i class="fa-solid fa-check"></i>
-                    </button>
+                <div class="lg:col-span-3">
+                  <label for="staff-track-status-filter" class="visually-hidden">สถานะการค้างอ่าน</label>
+                  <select id="staff-track-status-filter" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm sm:text-base outline-none cursor-pointer">
+                    <option value="all">บุคลากรทุกคน</option>
+                    <option value="has-unread">ยังมีหนังสือยังไม่อ่าน</option>
+                    <option value="has-overdue">ค้างอ่านเกินกำหนด</option>
+                    <option value="all-read">อ่านครบทุกเรื่องแล้ว</option>
+                  </select>
                 </div>
 
-            </form>
+                <div class="lg:col-span-2">
+                  <label for="staff-track-sort" class="visually-hidden">จัดเรียงรายชื่อ</label>
+                  <select id="staff-track-sort" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm sm:text-base outline-none cursor-pointer">
+                    <option value="unread-desc">ค้างมากสุดก่อน</option>
+                    <option value="rate-asc">% อ่านน้อยสุดก่อน</option>
+                    <option value="name-asc">เรียงตามชื่อ ก-ฮ</option>
+                  </select>
+                </div>
+              </search>
+
+              <div tabindex="0" role="region" aria-labelledby="staff-track-caption" class="table-wrapper">
+                <table class="data-table">
+                  <caption id="staff-track-caption" class="visually-hidden">ตารางติดตามสถานะการอ่านหนังสือเวียนรายบุคคล</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">บุคลากร</th>
+                      <th scope="col">กลุ่มงาน / ตำแหน่ง</th>
+                      <th scope="col" class="text-center">ได้รับมอบหมาย</th>
+                      <th scope="col" class="text-center">อ่านแล้ว</th>
+                      <th scope="col" class="text-center">ยังไม่อ่าน</th>
+                      <th scope="col">อัตราการอ่าน</th>
+                      <th scope="col" class="text-right">ตรวจสอบ</th>
+                    </tr>
+                  </thead>
+                  <tbody id="staff-track-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
 
         </div>
-    </div>
+
+        <!-- Admin Document Cards Grid (Rendered outside card wrapper when Panel A is active) -->
+        <div id="manage-docs-grid-wrap" class="space-y-4">
+          <div id="manage-docs-grid" class="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5"></div>
+          <div id="manage-docs-empty" class="hidden"></div>
+        </div>
+
+      </section>
 
 
-    <!-- D. DOCUMENT VIEWER MODAL -->
-    <div id="modal-doc-viewer"
-        class="modal-overlay hidden fixed inset-0 z-50 overflow-y-auto bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 md:p-6"
-        role="dialog" aria-modal="true">
-        <div
-            class="bg-white rounded-3xl shadow-2xl border-2 border-slate-200 w-full max-w-5xl h-[92vh] flex flex-col overflow-hidden animate-scale-up">
+      <!-- ====================================================================
+           WORKSPACE 3: ตั้งค่าผู้ใช้งานและสิทธิ์ (Super Admin ONLY)
+           ==================================================================== -->
+      <section id="view-manage-users" aria-labelledby="manage-users-heading" class="hidden space-y-6">
 
-            <!-- Viewer Header -->
-            <div class="px-6 py-4 border-b-2 border-slate-200 flex items-center justify-between bg-slate-50">
-                <div class="flex items-center gap-3 overflow-hidden">
-                    <i class="fa-solid fa-file-pdf text-3xl text-rose-500 flex-shrink-0"></i>
-                    <div class="overflow-hidden">
-                        <h3 id="viewer-doc-title" class="text-xl sm:text-2xl font-bold text-slate-900 truncate">
-                            ชื่อเอกสาร</h3>
-                        <p id="viewer-doc-meta" class="text-sm sm:text-base text-slate-500 truncate">ข้อมูลเอกสาร</p>
-                    </div>
-                </div>
-                <div class="flex items-center gap-2">
-                    <a id="viewer-download-link" href="#" target="_blank" rel="noopener noreferrer"
-                        class="px-4 py-2 text-base font-bold text-hqd-700 bg-hqd-50 hover:bg-hqd-100 rounded-xl transition flex items-center gap-2">
-                        <i class="fa-solid fa-arrow-up-right-from-square"></i>
-                        <span class="hidden sm:inline">เปิดแท็บใหม่</span>
-                    </a>
-                    <button type="button"
-                        class="modal-close-btn p-2 text-slate-400 hover:text-slate-700 text-2xl rounded-xl transition"
-                        data-modal="modal-doc-viewer">
-                        <i class="fa-solid fa-xmark"></i>
-                    </button>
-                </div>
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <div class="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-900 bg-amber-100 border border-amber-300 px-2.5 py-0.5 rounded-md mb-1.5">
+              <i class="fa-solid fa-shield-halved" aria-hidden="true"></i>
+              <span>เฉพาะ Super Admin เท่านั้น</span>
+            </div>
+            <h1 id="manage-users-heading" class="text-2xl font-bold text-slate-900">ตั้งค่าผู้ใช้งานและสิทธิ์แอดมิน</h1>
+            <p class="text-sm sm:text-base text-slate-600 mt-0.5">
+              ตรวจสอบรายชื่อแอดมินในระบบ แต่งตั้งหรือยกเลิกสิทธิ์ผู้ส่งหนังสือ และจัดการรายชื่อบุคลากรในหน่วยงาน
+            </p>
+          </div>
+
+          <button type="button" id="open-add-user-btn"
+            class="px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold text-sm sm:text-base inline-flex items-center justify-center gap-2 transition cursor-pointer shadow-sm shrink-0">
+            <i class="fa-solid fa-user-plus" aria-hidden="true"></i>
+            <span>เพิ่มบุคลากรใหม่</span>
+          </button>
+        </div>
+
+        <!-- Current Admins & Super Admins Roster Summary -->
+        <div id="admin-roster-panel" class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+          <!-- Rendered dynamically: shows count & chips of Super Admins & Admins -->
+        </div>
+
+        <!-- Personnel Directory & Role Assignment -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4">
+
+          <search aria-label="ค้นหาและกรองรายชื่อผู้ใช้งาน" class="grid grid-cols-1 md:grid-cols-12 gap-3">
+            <div class="md:col-span-6 relative">
+              <label for="user-mgmt-search" class="visually-hidden">ค้นหาผู้ใช้งาน</label>
+              <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" aria-hidden="true"></i>
+              <input type="search" id="user-mgmt-search" placeholder="ค้นหารหัสพนักงาน, ชื่อ-นามสกุล, หรือกลุ่มงาน..."
+                autocorrect="off" spellcheck="false"
+                class="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm sm:text-base focus:border-brand-600 outline-none" />
             </div>
 
-            <!-- Viewer Body (Iframe or Image preview) -->
-            <div class="flex-1 bg-slate-100 p-2 sm:p-4 flex items-center justify-center overflow-hidden relative">
-                <div id="viewer-loading"
-                    class="hidden absolute z-20 flex flex-col items-center justify-center p-8 bg-white/95 backdrop-blur-sm rounded-3xl border-2 border-slate-200 shadow-xl">
-                    <i class="fa-solid fa-spinner fa-spin text-5xl text-hqd-600 mb-3"></i>
-                    <p class="text-xl font-bold text-slate-800">กำลังโหลดเอกสาร...</p>
-                </div>
-                <iframe id="viewer-frame"
-                    class="w-full h-full rounded-2xl border border-slate-300 bg-white shadow-inner"
-                    src="about:blank"></iframe>
-                <img id="viewer-image" class="hidden max-h-full max-w-full object-contain rounded-2xl shadow"
-                    alt="เอกสารแนบ" />
-                <div id="viewer-empty-notice"
-                    class="hidden flex flex-col items-center justify-center text-center p-8 bg-white rounded-3xl border-2 border-slate-200 max-w-lg shadow-sm">
-                    <div
-                        class="w-20 h-20 rounded-3xl bg-amber-100 text-amber-600 flex items-center justify-center text-4xl mb-4 shadow-sm">
-                        <i class="fa-solid fa-file-circle-exclamation"></i>
-                    </div>
-                    <h4 class="text-2xl font-bold text-slate-800 mb-2">ไม่พบไฟล์เอกสารแนบ</h4>
-                    <p class="text-slate-600 text-lg">
-                        เอกสารฉบับนี้ไม่มีไฟล์แนบ หรือไฟล์ยังอยู่ระหว่างการประมวลผลบน Google Drive
-                    </p>
-                </div>
+            <div class="md:col-span-3">
+              <label for="user-mgmt-dept-filter" class="visually-hidden">กลุ่มงาน</label>
+              <select id="user-mgmt-dept-filter" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm sm:text-base outline-none cursor-pointer">
+                <option value="all">ทุกกลุ่มงาน / ตำแหน่ง</option>
+              </select>
             </div>
 
-            <!-- Viewer Footer with Mandatory Read Confirmation & Acknowledge Action -->
-            <div
-                class="px-6 py-4 border-t-2 border-slate-200 bg-slate-50 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
-
-                <!-- Confirmation Checkbox (Required before acknowledging) -->
-                <label id="viewer-confirm-container"
-                    class="flex items-center gap-3 p-3.5 rounded-2xl bg-white border-2 border-slate-300 hover:border-emerald-500 cursor-pointer transition select-none shadow-sm flex-1">
-                    <input type="checkbox" id="viewer-confirm-checkbox"
-                        class="w-7 h-7 text-emerald-600 rounded-lg focus:ring-emerald-500 cursor-pointer" />
-                    <span class="text-lg sm:text-xl font-bold text-slate-800">
-                        <i class="fa-solid fa-book-open-reader text-emerald-600 mr-1.5"></i>
-                        ข้าพเจ้าได้เปิดอ่านและเข้าใจสาระสำคัญของเอกสารนี้เรียบร้อยแล้ว <span
-                            class="text-rose-500">*</span>
-                    </span>
-                </label>
-
-                <!-- Action Button Container -->
-                <div id="viewer-ack-action-container" class="flex-shrink-0 flex items-center justify-end">
-                    <button type="button" id="viewer-ack-btn" disabled
-                        class="w-full lg:w-auto px-8 py-3.5 text-xl font-bold text-slate-400 bg-slate-200 border-2 border-slate-300 rounded-2xl transition flex items-center justify-center gap-3 opacity-70 cursor-not-allowed">
-                        <i class="fa-solid fa-lock text-xl" id="viewer-ack-btn-icon"></i>
-                        <span id="viewer-ack-btn-text">กรุณาติ๊กยืนยันว่าได้อ่านแล้ว</span>
-                    </button>
-                </div>
-
+            <div class="md:col-span-3">
+              <label for="user-mgmt-role-filter" class="visually-hidden">ระดับสิทธิ์</label>
+              <select id="user-mgmt-role-filter" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm sm:text-base outline-none cursor-pointer">
+                <option value="all">ทุกระดับสิทธิ์</option>
+                <option value="superadmin">Super Admin (จัดการระบบทั้งหมด)</option>
+                <option value="admin">Admin (ผู้ส่งหนังสือเวียน)</option>
+                <option value="user">User (ผู้รับหนังสือทั่วไป)</option>
+              </select>
             </div>
+          </search>
+
+          <div tabindex="0" role="region" aria-labelledby="users-mgmt-caption" class="table-wrapper">
+            <table class="data-table">
+              <caption id="users-mgmt-caption" class="visually-hidden">ตารางรายชื่อบุคลากรและระดับสิทธิ์การใช้งาน</caption>
+              <thead>
+                <tr>
+                  <th scope="col">รหัสพนักงาน</th>
+                  <th scope="col">ชื่อ - นามสกุล</th>
+                  <th scope="col">กลุ่มงาน / ตำแหน่ง</th>
+                  <th scope="col" class="text-center">สถานะการอ่าน</th>
+                  <th scope="col">ระดับสิทธิ์ (ตั้ง/ยกเลิกแอดมิน)</th>
+                  <th scope="col" class="text-right">จัดการ</th>
+                </tr>
+              </thead>
+              <tbody id="users-mgmt-tbody"></tbody>
+            </table>
+          </div>
+
+          <div id="users-mgmt-summary" class="text-xs sm:text-sm text-slate-500 pt-1"></div>
 
         </div>
-    </div>
+
+      </section>
+
+    </main>
+
+    <footer class="border-t border-slate-200 bg-white py-4 text-center text-xs sm:text-sm text-slate-500">
+      <div class="max-w-7xl mx-auto px-4">
+        ระบบเวียนเอกสารอิเล็กทรอนิกส์ งานพัฒนาคุณภาพและบริหารความเสี่ยง (HQD) • เชื่อมต่อฐานข้อมูล Google Sheets &amp; Google Drive
+      </div>
+    </footer>
+
+  </div>
 
 
-    <!-- E. CHANGE PIN MODAL (ALL USERS) -->
-    <div id="modal-change-pin"
-        class="modal-overlay hidden fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6"
-        role="dialog" aria-modal="true" aria-labelledby="modal-change-pin-title">
-        <div
-            class="bg-white rounded-3xl shadow-2xl border-2 border-slate-200 w-full max-w-md overflow-hidden animate-scale-up">
+  <!-- ========================================================================
+       3. NATIVE <dialog> MODALS
+       ======================================================================== -->
 
-            <!-- Modal Header -->
-            <div class="px-6 py-5 border-b-2 border-slate-100 flex items-center justify-between bg-slate-50">
-                <div class="flex items-center gap-3">
-                    <div
-                        class="w-12 h-12 rounded-2xl bg-hqd-600 text-white flex items-center justify-center text-2xl shadow">
-                        <i class="fa-solid fa-key"></i>
-                    </div>
-                    <div>
-                        <h3 id="modal-change-pin-title" class="text-2xl font-bold text-slate-900">เปลี่ยนรหัสผ่าน / PIN</h3>
-                        <p class="text-slate-500 text-sm">กำหนดรหัสผ่านใหม่เพื่อความปลอดภัย</p>
-                    </div>
-                </div>
-                <button type="button"
-                    class="modal-close-btn p-2 text-slate-400 hover:text-slate-700 text-2xl rounded-xl transition"
-                    data-modal="modal-change-pin" aria-label="ปิดหน้าต่าง">
-                    <i class="fa-solid fa-xmark"></i>
-                </button>
-            </div>
+  <!-- A. DOCUMENT VIEWER & 1-CLICK ACKNOWLEDGE DIALOG -->
+  <dialog id="dialog-viewer" closedby="any" aria-labelledby="viewer-title" class="app-dialog dialog-xl">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col w-full h-full overflow-hidden">
 
-            <!-- Form -->
-            <form id="change-pin-form" class="p-6 sm:p-8 space-y-5 text-lg">
-                <div>
-                    <label for="pin-current" class="block font-bold text-slate-800 mb-2">
-                        รหัสผ่าน / PIN ปัจจุบัน <span class="text-rose-500">*</span>
-                    </label>
-                    <input type="password" id="pin-current" required placeholder="กรอก PIN เดิม"
-                        class="w-full px-4 py-3.5 text-lg rounded-2xl border-2 border-slate-300 focus:border-hqd-500 outline-none" />
-                </div>
-
-                <div>
-                    <label for="pin-new" class="block font-bold text-slate-800 mb-2">
-                        รหัสผ่าน / PIN ใหม่ (ตัวเลข 4–8 หลัก) <span class="text-rose-500">*</span>
-                    </label>
-                    <input type="password" id="pin-new" required placeholder="กรอกตัวเลข 4-8 หลัก" pattern="\d{4,8}"
-                        class="w-full px-4 py-3.5 text-lg rounded-2xl border-2 border-slate-300 focus:border-hqd-500 outline-none" />
-                </div>
-
-                <div>
-                    <label for="pin-confirm" class="block font-bold text-slate-800 mb-2">
-                        ยืนยันรหัสผ่าน / PIN ใหม่ <span class="text-rose-500">*</span>
-                    </label>
-                    <input type="password" id="pin-confirm" required placeholder="กรอก PIN ใหม่อีกครั้ง" pattern="\d{4,8}"
-                        class="w-full px-4 py-3.5 text-lg rounded-2xl border-2 border-slate-300 focus:border-hqd-500 outline-none" />
-                </div>
-
-                <!-- Footer Buttons -->
-                <div class="pt-4 flex items-center justify-end gap-3 border-t border-slate-100">
-                    <button type="button"
-                        class="modal-close-btn px-6 py-3 text-lg font-bold text-slate-600 hover:bg-slate-200 rounded-2xl transition"
-                        data-modal="modal-change-pin">
-                        ยกเลิก
-                    </button>
-                    <button type="submit" id="change-pin-submit-btn"
-                        class="px-8 py-3 text-xl font-bold text-white bg-hqd-600 hover:bg-hqd-700 rounded-2xl shadow-lg transition flex items-center gap-2 cursor-pointer">
-                        <span>บันทึก PIN ใหม่</span>
-                        <i class="fa-solid fa-check"></i>
-                    </button>
-                </div>
-            </form>
+      <!-- Header -->
+      <div class="px-4 sm:px-6 py-3.5 border-b border-slate-200 bg-white flex items-center justify-between gap-3 shrink-0">
+        <div class="min-w-0">
+          <div id="viewer-badges" class="flex items-center gap-2 flex-wrap mb-0.5 text-xs"></div>
+          <h1 id="viewer-title" class="text-lg sm:text-xl font-bold text-slate-900 truncate">ชื่อเรื่องเอกสาร</h1>
         </div>
-    </div>
-
-
-    <!-- F. ELDER-FRIENDLY CONFIRM MODAL -->
-    <div id="modal-confirm"
-        class="modal-overlay hidden fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6"
-        role="dialog" aria-modal="true" aria-labelledby="confirm-title">
-        <div
-            class="bg-white rounded-3xl shadow-2xl border-2 border-slate-200 w-full max-w-lg overflow-hidden animate-scale-up p-6 sm:p-8 space-y-6">
-            <div class="flex items-start gap-4">
-                <div id="confirm-icon"
-                    class="w-14 h-14 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center text-2xl flex-shrink-0">
-                    <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
-                </div>
-                <div class="flex-1">
-                    <h3 id="confirm-title" class="text-2xl font-bold text-slate-900">ยืนยันการทำรายการ</h3>
-                    <p id="confirm-message" class="text-slate-600 text-lg mt-2 whitespace-pre-line leading-relaxed"></p>
-                </div>
-            </div>
-            <div class="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">
-                <button type="button" id="confirm-cancel-btn"
-                    class="px-6 py-3.5 text-lg font-bold text-slate-600 hover:bg-slate-200 rounded-2xl transition cursor-pointer">
-                    ยกเลิก
-                </button>
-                <button type="button" id="confirm-ok-btn"
-                    class="px-6 py-3.5 text-xl font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-2xl shadow-lg transition cursor-pointer">
-                    ยืนยัน
-                </button>
-            </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <a id="viewer-external-link" href="#" target="_blank" rel="noopener noreferrer"
+            class="px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-semibold transition inline-flex items-center gap-1.5">
+            <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>
+            <span class="hidden sm:inline">เปิดแท็บใหม่</span>
+          </a>
+          <button type="button" data-close-dialog="dialog-viewer" aria-label="ปิดหน้าต่างดูเอกสาร"
+            class="w-9 h-9 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center text-lg cursor-pointer min-h-0">
+            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+          </button>
         </div>
+      </div>
+
+      <!-- Summary / Note Strip (Shown if document has summary) -->
+      <div id="viewer-summary-box" class="hidden px-4 sm:px-6 py-2.5 bg-brand-50/70 border-b border-brand-100 text-sm text-slate-800 font-reading shrink-0"></div>
+
+      <!-- Multi-Attachment Switcher Bar (Shown when >1 file/link attached) -->
+      <div id="viewer-attachments-bar" class="hidden px-4 sm:px-6 py-2 bg-slate-50 border-b border-slate-200 flex items-center gap-2 overflow-x-auto shrink-0"></div>
+
+      <!-- Preview Body -->
+      <div class="flex-1 min-h-0 bg-slate-100 p-2 sm:p-3 flex items-center justify-center relative overflow-auto">
+        <iframe id="viewer-iframe" title="หน้าต่างแสดงเอกสาร" class="hidden w-full h-full rounded-xl border border-slate-200 bg-white" src="about:blank"></iframe>
+        <img id="viewer-image" class="hidden max-h-full max-w-full object-contain rounded-xl shadow-sm bg-white" alt="ภาพเอกสารแนบ" />
+        <div id="viewer-link-card" class="hidden bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 max-w-lg w-full text-center shadow-sm space-y-4">
+          <div class="w-14 h-14 mx-auto rounded-2xl bg-brand-50 text-brand-600 flex items-center justify-center text-2xl">
+            <i class="fa-solid fa-up-right-from-square" aria-hidden="true"></i>
+          </div>
+          <div>
+            <h2 id="viewer-link-card-title" class="text-lg font-bold text-slate-900 break-words">เอกสารแนบแบบลิงก์ภายนอก</h2>
+            <p id="viewer-link-card-url" class="text-xs text-slate-500 mt-1 truncate"></p>
+          </div>
+          <p class="text-sm text-slate-600">คลิกปุ่มด้านล่างเพื่อเปิดดูไฟล์หรือลิงก์เอกสารฉบับเต็มในแท็บใหม่ จากนั้นกลับมาคลิกปุ่มยืนยันรับทราบด้านล่าง</p>
+          <a id="viewer-link-card-btn" href="#" target="_blank" rel="noopener noreferrer"
+            class="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold text-base shadow-sm transition">
+            <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>
+            <span>เปิดดูเอกสารในแท็บใหม่</span>
+          </a>
+        </div>
+      </div>
+
+      <!-- Footer: 1-Click Read & Acknowledge Confirmation -->
+      <div class="px-4 sm:px-6 py-3.5 border-t border-slate-200 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
+        <div id="viewer-status-meta" class="text-xs sm:text-sm text-slate-600"></div>
+        <div id="viewer-action-slot" class="flex items-center justify-end gap-2 shrink-0"></div>
+      </div>
+
     </div>
+  </dialog>
 
 
-    <!-- Supabase JS Client v2 for ultra-fast auth & user profiles -->
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <!-- B. CREATE / EDIT DOCUMENT DIALOG (ADMIN & SUPER ADMIN) -->
+  <dialog id="dialog-doc-form" closedby="closerequest" aria-labelledby="doc-form-heading" class="app-dialog">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col max-h-[90dvh] overflow-hidden">
 
-    <!-- Application JavaScript wrapped in IIFE -->
-    <script src="app.js"></script>
+      <div class="px-5 sm:px-6 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
+        <div>
+          <h1 id="doc-form-heading" class="text-xl font-bold text-slate-900">ส่งหนังสือเวียนใหม่</h1>
+          <p id="doc-form-subheading" class="text-xs sm:text-sm text-slate-500">อัปโหลดไฟล์หรือวางลิงก์เอกสาร และเลือกผู้รับในหน่วยงาน</p>
+        </div>
+        <button type="button" data-close-dialog="dialog-doc-form" aria-label="ปิดหน้าต่าง"
+          class="w-9 h-9 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center text-lg cursor-pointer min-h-0">
+          <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+        </button>
+      </div>
+
+      <form id="doc-editor-form" method="POST" action="#" class="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5" novalidate>
+        <input type="hidden" id="doc-form-id" name="docId" value="" />
+
+        <!-- Title & Type -->
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-4">
+          <div class="md:col-span-8">
+            <label for="doc-form-title" class="block text-sm font-semibold text-slate-800 mb-1.5">
+              ชื่อเรื่องหนังสือเวียน <span class="text-rose-600" aria-hidden="true">*</span>
+            </label>
+            <input type="text" id="doc-form-title" name="title" required
+              placeholder="เช่น แจ้งแนวทางการปฏิบัติงานประจำเดือน..."
+              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 focus:border-brand-600 outline-none" />
+          </div>
+
+          <div class="md:col-span-4">
+            <label for="doc-form-type" class="block text-sm font-semibold text-slate-800 mb-1.5">
+              ประเภทหนังสือ <span class="text-rose-600" aria-hidden="true">*</span>
+            </label>
+            <select id="doc-form-type" name="docType"
+              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-800 focus:border-brand-600 outline-none cursor-pointer">
+              <option value="หนังสือเวียน">หนังสือเวียน</option>
+              <option value="ประกาศ">ประกาศ</option>
+              <option value="คำสั่ง">คำสั่ง</option>
+              <option value="บันทึกข้อความ">บันทึกข้อความ</option>
+              <option value="ระเบียบ/ข้อบังคับ">ระเบียบ / ข้อบังคับ</option>
+              <option value="หนังสือทั่วไป">หนังสือราชการทั่วไป</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Summary / Short Note -->
+        <div>
+          <label for="doc-form-summary" class="block text-sm font-semibold text-slate-800 mb-1.5">
+            สรุปใจความสำคัญ / หมายเหตุสั้นๆ <span class="text-xs font-normal text-slate-500">(ไม่บังคับ — จะแสดงบนการ์ดเอกสารให้ผู้รับเห็นทันที)</span>
+          </label>
+          <textarea id="doc-form-summary" name="summary" rows="2"
+            placeholder="เช่น ขอความร่วมมือทุกท่านอ่านและดำเนินการภายในวันศุกร์นี้..."
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 focus:border-brand-600 outline-none font-reading"></textarea>
+        </div>
+
+        <!-- Priority (Exposed Radio Pills per Form UX best practice) & Dates -->
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
+          <fieldset class="md:col-span-5">
+            <legend class="block text-sm font-semibold text-slate-800 mb-1.5">ระดับความเร่งด่วน</legend>
+            <div class="flex flex-wrap gap-2">
+              <label class="choice-pill text-sm">
+                <input type="radio" name="docPriority" value="ปกติ" checked />
+                <span>ปกติ</span>
+              </label>
+              <label class="choice-pill text-sm">
+                <input type="radio" name="docPriority" value="ด่วน" />
+                <span class="text-amber-800">ด่วน</span>
+              </label>
+              <label class="choice-pill text-sm">
+                <input type="radio" name="docPriority" value="ด่วนที่สุด" />
+                <span class="text-rose-700">ด่วนที่สุด</span>
+              </label>
+            </div>
+          </fieldset>
+
+          <div class="sm:col-span-6 md:col-span-3">
+            <label for="doc-form-start-date" class="block text-sm font-semibold text-slate-800 mb-1.5">
+              วันที่เริ่มเวียน <span class="text-rose-600" aria-hidden="true">*</span>
+            </label>
+            <input type="date" id="doc-form-start-date" name="startDate" required
+              class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm outline-none focus:border-brand-600" />
+            <p id="doc-start-thai" class="text-xs text-slate-500 mt-1">-</p>
+          </div>
+
+          <div class="sm:col-span-6 md:col-span-4">
+            <div class="flex items-center justify-between mb-1.5">
+              <label for="doc-form-end-date" class="text-sm font-semibold text-slate-800">
+                วันครบกำหนด <span class="text-xs font-normal text-slate-500">(เว้นว่างได้)</span>
+              </label>
+              <button type="button" id="clear-end-date-btn" class="text-xs text-slate-500 hover:text-rose-600 font-medium cursor-pointer min-h-0 py-0">
+                ล้างวันครบกำหนด
+              </button>
+            </div>
+            <input type="date" id="doc-form-end-date" name="endDate"
+              class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm outline-none focus:border-brand-600" />
+            <p id="doc-end-thai" class="text-xs text-slate-500 mt-1">ไม่กำหนดวันสิ้นสุด</p>
+          </div>
+        </div>
+
+        <!-- Multi-File Upload & External Link Attachments -->
+        <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3.5">
+          <div class="flex items-center justify-between">
+            <span class="text-sm font-semibold text-slate-800">
+              เอกสารแนบและลิงก์ <span class="text-rose-600" aria-hidden="true">*</span>
+              <span class="text-xs font-normal text-slate-500 ml-1">(แนบได้หลายไฟล์ หรือวางลิงก์ไฟล์ขนาดใหญ่)</span>
+            </span>
+          </div>
+
+          <!-- File Dropzone -->
+          <div id="file-drop-zone" tabindex="0" role="button" aria-label="เลือกไฟล์ PDF หรือรูปภาพเพื่อแนบ"
+            class="border-2 border-dashed border-slate-300 hover:border-brand-600 rounded-xl p-4 text-center bg-white cursor-pointer transition">
+            <input type="file" id="doc-file-input" accept=".pdf,image/*" multiple class="visually-hidden" />
+            <i class="fa-solid fa-cloud-arrow-up text-2xl text-brand-600 mb-1" aria-hidden="true"></i>
+            <div class="text-sm font-semibold text-slate-800">คลิกเลือกไฟล์ หรือลากไฟล์มาวางที่นี่ (เลือกได้หลายไฟล์)</div>
+            <div class="text-xs text-slate-500 mt-0.5">รองรับ PDF, JPG, PNG (ไม่เกิน 10 MB ต่อไฟล์ — หากไฟล์ใหญ่กว่านี้สามารถวางลิงก์ด้านล่างแทนได้)</div>
+          </div>
+
+          <!-- External Link Input Row -->
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-1">
+            <div class="sm:col-span-4">
+              <label for="ext-link-name" class="visually-hidden">ชื่อเรียกลิงก์แนบ</label>
+              <input type="text" id="ext-link-name" placeholder="ชื่อลิงก์ (เช่น ไฟล์ฉบับเต็ม)"
+                class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm outline-none focus:border-brand-600 min-h-[40px]" />
+            </div>
+            <div class="sm:col-span-6">
+              <label for="ext-link-url" class="visually-hidden">URL ลิงก์เอกสารภายนอก</label>
+              <input type="url" id="ext-link-url" placeholder="วางลิงก์ Google Drive / เว็บไซต์ (https://...)"
+                autocorrect="off" autocapitalize="none" spellcheck="false"
+                class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm outline-none focus:border-brand-600 min-h-[40px]" />
+            </div>
+            <div class="sm:col-span-2">
+              <button type="button" id="add-ext-link-btn"
+                class="w-full px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-sm font-semibold transition cursor-pointer min-h-[40px]">
+                + เพิ่มลิงก์
+              </button>
+            </div>
+          </div>
+
+          <!-- Attached Items List -->
+          <div id="attachments-list" class="space-y-2"></div>
+        </div>
+
+        <!-- Target Recipients -->
+        <fieldset class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3.5">
+          <legend class="text-sm font-semibold text-slate-800 px-1">ผู้รับหนังสือเวียน <span class="text-rose-600" aria-hidden="true">*</span></legend>
+
+          <div class="flex flex-wrap gap-2.5">
+            <label class="choice-pill text-sm">
+              <input type="radio" name="docTargetType" value="all" checked />
+              <span>ส่งทุกคนในหน่วยงาน <span id="target-all-count-hint" class="text-slate-500 font-normal"></span></span>
+            </label>
+            <label class="choice-pill text-sm">
+              <input type="radio" name="docTargetType" value="specific" />
+              <span>เลือกส่งเฉพาะบางคน</span>
+            </label>
+          </div>
+
+          <div id="specific-recipients-panel" class="hidden pt-3 border-t border-slate-200 space-y-3">
+            <!-- Quick Dept Chips -->
+            <div class="space-y-1.5">
+              <span class="text-xs font-semibold text-slate-600">เลือกด่วนตามกลุ่มงาน (คลิกเพื่อเลือก/ยกเลิกทั้งกลุ่ม):</span>
+              <div id="recipient-dept-chips" class="flex flex-wrap gap-1.5"></div>
+            </div>
+
+            <!-- Search & Bulk Select -->
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <input type="search" id="recipient-search-input" placeholder="ค้นหาชื่อหรือรหัสในรายชื่อ..."
+                autocorrect="off" spellcheck="false"
+                class="flex-1 px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm outline-none focus:border-brand-600 min-h-[38px]" />
+              <div class="flex items-center gap-2 shrink-0">
+                <button type="button" id="recipient-select-all" class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-xs font-semibold text-slate-700 min-h-0 cursor-pointer">
+                  เลือกทุกคน
+                </button>
+                <button type="button" id="recipient-clear-all" class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-rose-50 text-xs font-semibold text-rose-700 min-h-0 cursor-pointer">
+                  ล้างทั้งหมด
+                </button>
+              </div>
+            </div>
+
+            <div id="recipient-users-grid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 max-h-56 overflow-y-auto p-2 bg-white rounded-xl border border-slate-200"></div>
+            <div id="recipient-count-label" class="text-xs font-semibold text-slate-600 text-right">เลือกแล้ว 0 คน</div>
+          </div>
+        </fieldset>
+
+        <!-- Upload Progress Indicator -->
+        <div id="doc-save-progress-wrap" class="hidden p-3.5 rounded-xl bg-brand-50 border border-brand-200 space-y-2">
+          <div class="flex items-center justify-between text-xs sm:text-sm font-semibold text-brand-800">
+            <span id="doc-save-progress-text">กำลังอัปโหลดไฟล์...</span>
+          </div>
+          <div class="w-full bg-brand-100 rounded-full h-2 overflow-hidden">
+            <div id="doc-save-progress-bar" class="bg-brand-600 h-full transition-all duration-300" style="width: 30%"></div>
+          </div>
+        </div>
+
+      </form>
+
+      <div class="px-5 sm:px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2.5 shrink-0">
+        <button type="button" data-close-dialog="dialog-doc-form" id="doc-save-cancel-btn"
+          class="px-4 py-2.5 rounded-xl text-slate-700 hover:bg-slate-200 font-semibold text-sm sm:text-base transition cursor-pointer">
+          ยกเลิก
+        </button>
+        <button type="submit" form="doc-editor-form" id="doc-save-submit-btn"
+          class="px-6 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold text-sm sm:text-base transition inline-flex items-center gap-2 cursor-pointer shadow-sm">
+          <span id="doc-save-submit-text">บันทึกและส่งหนังสือเวียน</span>
+          <i class="fa-solid fa-paper-plane text-sm" id="doc-save-submit-icon" aria-hidden="true"></i>
+        </button>
+      </div>
+
+    </div>
+  </dialog>
+
+
+  <!-- C. PER-DOCUMENT TRACKING DIALOG (WHO READ & WHEN vs WHO HASN'T READ) -->
+  <dialog id="dialog-doc-tracking" closedby="any" aria-labelledby="doc-track-title" class="app-dialog dialog-md">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col max-h-[88dvh] overflow-hidden">
+
+      <div class="px-5 sm:px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
+        <div class="min-w-0">
+          <h1 id="doc-track-title" class="text-lg sm:text-xl font-bold text-slate-900 truncate">สถานะการอ่านรายบุคคล</h1>
+          <p id="doc-track-subtitle" class="text-xs sm:text-sm text-slate-500 truncate"></p>
+        </div>
+        <button type="button" data-close-dialog="dialog-doc-tracking" aria-label="ปิดหน้าต่าง"
+          class="w-9 h-9 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center text-lg cursor-pointer min-h-0">
+          <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+        </button>
+      </div>
+
+      <!-- Summary Counters -->
+      <div class="grid grid-cols-3 gap-2.5 px-5 sm:px-6 py-3 bg-slate-50 border-b border-slate-200 text-center shrink-0">
+        <div class="bg-white rounded-xl p-2.5 border border-slate-200">
+          <div class="text-xs text-slate-500">ผู้รับทั้งหมด</div>
+          <div id="doc-track-stat-total" class="text-xl font-bold text-slate-900">0</div>
+        </div>
+        <div class="bg-white rounded-xl p-2.5 border border-emerald-200">
+          <div class="text-xs text-emerald-700">อ่านแล้ว</div>
+          <div id="doc-track-stat-read" class="text-xl font-bold text-emerald-600">0</div>
+        </div>
+        <div class="bg-white rounded-xl p-2.5 border border-rose-200">
+          <div class="text-xs text-rose-700">ยังไม่อ่าน</div>
+          <div id="doc-track-stat-unread" class="text-xl font-bold text-rose-600">0</div>
+        </div>
+      </div>
+
+      <!-- Tabs & Quick Search -->
+      <div class="px-5 sm:px-6 pt-2 bg-white border-b border-slate-100 space-y-2.5 pb-2.5 shrink-0">
+        <div class="clean-tablist" role="tablist" aria-label="แยกดูรายชื่อผู้รับ">
+          <button type="button" role="tab" id="doc-track-tab-unread" data-doc-track-tab="unread" aria-selected="true" class="clean-tab">
+            <span>ยังไม่อ่าน</span>
+            <span id="doc-track-badge-unread" class="px-2 py-0.5 text-xs rounded-full bg-rose-100 text-rose-800 font-bold">0</span>
+          </button>
+          <button type="button" role="tab" id="doc-track-tab-read" data-doc-track-tab="read" aria-selected="false" class="clean-tab">
+            <span>อ่านแล้ว (พร้อมเวลา)</span>
+            <span id="doc-track-badge-read" class="px-2 py-0.5 text-xs rounded-full bg-emerald-100 text-emerald-800 font-bold">0</span>
+          </button>
+        </div>
+
+        <input type="search" id="doc-track-search" placeholder="ค้นหาชื่อหรือกลุ่มงาน..."
+          autocorrect="off" spellcheck="false"
+          class="w-full px-3.5 py-2 rounded-lg border border-slate-300 bg-slate-50 focus:bg-white text-sm outline-none focus:border-brand-600 min-h-[38px]" />
+      </div>
+
+      <!-- Person List -->
+      <div id="doc-track-list" class="flex-1 overflow-y-auto p-4 sm:px-6 space-y-2"></div>
+
+      <!-- Footer -->
+      <div class="px-5 sm:px-6 py-3 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" id="copy-doc-unread-btn"
+            class="px-3.5 py-2 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-xs sm:text-sm font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer min-h-0">
+            <i class="fa-regular fa-copy" aria-hidden="true"></i>
+            <span>คัดลอกรายชื่อคนยังไม่อ่าน</span>
+          </button>
+          <button type="button" id="export-single-doc-csv-btn"
+            class="px-3.5 py-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-xs sm:text-sm font-semibold text-emerald-800 inline-flex items-center gap-1.5 cursor-pointer min-h-0">
+            <i class="fa-solid fa-file-csv" aria-hidden="true"></i>
+            <span>ส่งออก CSV</span>
+          </button>
+        </div>
+        <button type="button" data-close-dialog="dialog-doc-tracking"
+          class="px-4 py-2 rounded-lg bg-slate-200 hover:bg-slate-300 text-sm font-semibold text-slate-800 cursor-pointer min-h-0">
+          ปิด
+        </button>
+      </div>
+
+    </div>
+  </dialog>
+
+
+  <!-- D. PER-PERSON TRACKING DIALOG (WHICH DOCS THIS PERSON HAS/HASN'T READ) -->
+  <dialog id="dialog-person-tracking" closedby="any" aria-labelledby="person-track-title" class="app-dialog dialog-md">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col max-h-[88dvh] overflow-hidden">
+
+      <div class="px-5 sm:px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
+        <div class="min-w-0">
+          <h1 id="person-track-title" class="text-lg sm:text-xl font-bold text-slate-900 truncate">ประวัติการอ่านรายบุคคล</h1>
+          <p id="person-track-subtitle" class="text-xs sm:text-sm text-slate-500 truncate"></p>
+        </div>
+        <button type="button" data-close-dialog="dialog-person-tracking" aria-label="ปิดหน้าต่าง"
+          class="w-9 h-9 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center text-lg cursor-pointer min-h-0">
+          <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+        </button>
+      </div>
+
+      <div class="grid grid-cols-3 gap-2.5 px-5 sm:px-6 py-3 bg-slate-50 border-b border-slate-200 text-center shrink-0">
+        <div class="bg-white rounded-xl p-2.5 border border-slate-200">
+          <div class="text-xs text-slate-500">ได้รับทั้งหมด</div>
+          <div id="person-track-stat-total" class="text-xl font-bold text-slate-900">0</div>
+        </div>
+        <div class="bg-white rounded-xl p-2.5 border border-emerald-200">
+          <div class="text-xs text-emerald-700">อ่านแล้ว</div>
+          <div id="person-track-stat-read" class="text-xl font-bold text-emerald-600">0</div>
+        </div>
+        <div class="bg-white rounded-xl p-2.5 border border-rose-200">
+          <div class="text-xs text-rose-700">ยังไม่อ่าน</div>
+          <div id="person-track-stat-unread" class="text-xl font-bold text-rose-600">0</div>
+        </div>
+      </div>
+
+      <div class="px-5 sm:px-6 pt-2 bg-white border-b border-slate-100 shrink-0">
+        <div class="clean-tablist" role="tablist" aria-label="รายการเอกสารของบุคลากร">
+          <button type="button" role="tab" id="person-track-tab-unread" data-person-track-tab="unread" aria-selected="true" class="clean-tab">
+            <span>ยังไม่อ่าน</span>
+            <span id="person-track-badge-unread" class="px-2 py-0.5 text-xs rounded-full bg-rose-100 text-rose-800 font-bold">0</span>
+          </button>
+          <button type="button" role="tab" id="person-track-tab-read" data-person-track-tab="read" aria-selected="false" class="clean-tab">
+            <span>อ่านแล้ว</span>
+            <span id="person-track-badge-read" class="px-2 py-0.5 text-xs rounded-full bg-emerald-100 text-emerald-800 font-bold">0</span>
+          </button>
+        </div>
+      </div>
+
+      <div id="person-track-list" class="flex-1 overflow-y-auto p-4 sm:px-6 space-y-2.5"></div>
+
+      <div class="px-5 sm:px-6 py-3 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <button type="button" id="copy-person-reminder-btn"
+          class="px-3.5 py-2 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-xs sm:text-sm font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer min-h-0">
+          <i class="fa-regular fa-copy" aria-hidden="true"></i>
+          <span>คัดลอกรายการค้างอ่านแจ้งเจ้าตัว</span>
+        </button>
+        <button type="button" data-close-dialog="dialog-person-tracking"
+          class="px-4 py-2 rounded-lg bg-slate-200 hover:bg-slate-300 text-sm font-semibold text-slate-800 cursor-pointer min-h-0">
+          ปิด
+        </button>
+      </div>
+
+    </div>
+  </dialog>
+
+
+  <!-- E. USER ADD / EDIT DIALOG (SUPER ADMIN ONLY) -->
+  <dialog id="dialog-user-form" closedby="closerequest" aria-labelledby="user-form-title" class="app-dialog dialog-sm">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col max-h-[90dvh] overflow-hidden">
+
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
+        <h1 id="user-form-title" class="text-lg font-bold text-slate-900">เพิ่มบุคลากรใหม่</h1>
+        <button type="button" data-close-dialog="dialog-user-form" aria-label="ปิดหน้าต่าง"
+          class="w-9 h-9 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center text-lg cursor-pointer min-h-0">
+          <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+        </button>
+      </div>
+
+      <form id="user-editor-form" method="POST" action="#" class="p-5 space-y-4 overflow-y-auto" novalidate>
+        <input type="hidden" id="user-edit-mode" value="add" />
+
+        <div>
+          <label for="user-input-id" class="block text-sm font-semibold text-slate-800 mb-1">
+            รหัสพนักงาน (Staff ID) <span class="text-rose-600" aria-hidden="true">*</span>
+          </label>
+          <input type="text" id="user-input-id" name="id" required placeholder="เช่น 030112"
+            autocorrect="off" autocapitalize="none" spellcheck="false"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 outline-none focus:border-brand-600" />
+        </div>
+
+        <div>
+          <label for="user-input-name" class="block text-sm font-semibold text-slate-800 mb-1">
+            ชื่อ - นามสกุล <span class="text-rose-600" aria-hidden="true">*</span>
+          </label>
+          <input type="text" id="user-input-name" name="name" required placeholder="เช่น นางสาว สมศรี มีสุข"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 outline-none focus:border-brand-600" />
+        </div>
+
+        <div>
+          <label for="user-input-dept" class="block text-sm font-semibold text-slate-800 mb-1">
+            กลุ่มงาน / ตำแหน่ง <span class="text-rose-600" aria-hidden="true">*</span>
+          </label>
+          <input type="text" id="user-input-dept" name="department" list="dept-datalist" required
+            placeholder="เช่น พยาบาล, นักวิชาการพัฒนาคุณภาพ"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 outline-none focus:border-brand-600" />
+          <datalist id="dept-datalist"></datalist>
+        </div>
+
+        <div>
+          <label for="user-input-email" class="block text-sm font-semibold text-slate-800 mb-1">
+            อีเมล <span class="text-xs font-normal text-slate-500">(ถ้ามี)</span>
+          </label>
+          <input type="email" id="user-input-email" name="email" placeholder="example@hospital.org"
+            autocorrect="off" autocapitalize="none" spellcheck="false"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 outline-none focus:border-brand-600" />
+        </div>
+
+        <fieldset class="space-y-2 pt-1">
+          <legend class="block text-sm font-semibold text-slate-800 mb-1">ระดับสิทธิ์ในระบบ <span class="text-rose-600" aria-hidden="true">*</span></legend>
+          <label class="flex items-start gap-3 p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer">
+            <input type="radio" name="userRole" value="user" checked class="mt-1" />
+            <span class="text-sm">
+              <span class="block font-semibold text-slate-900">User (ผู้รับหนังสือทั่วไป)</span>
+              <span class="block text-xs text-slate-500">เปิดอ่านและกดยืนยันรับทราบหนังสือเวียนที่ส่งถึงตนเอง</span>
+            </span>
+          </label>
+          <label class="flex items-start gap-3 p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer">
+            <input type="radio" name="userRole" value="admin" class="mt-1" />
+            <span class="text-sm">
+              <span class="block font-semibold text-brand-700">Admin (ผู้ส่งหนังสือเวียน)</span>
+              <span class="block text-xs text-slate-500">รับหนังสือ + อัปโหลด แก้ไข และติดตามสถานะหนังสือเวียนได้ (ไม่เห็นหน้าตั้งค่าผู้ใช้)</span>
+            </span>
+          </label>
+          <label class="flex items-start gap-3 p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer">
+            <input type="radio" name="userRole" value="superadmin" class="mt-1" />
+            <span class="text-sm">
+              <span class="block font-semibold text-amber-800">Super Admin (ผู้ดูแลระบบสูงสุด)</span>
+              <span class="block text-xs text-slate-500">เข้าถึงครบทั้ง 3 หน้า รวมถึงการแต่งตั้งแอดมินและจัดการรายชื่อผู้ใช้งาน</span>
+            </span>
+          </label>
+        </fieldset>
+
+        <div class="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+          <button type="button" data-close-dialog="dialog-user-form"
+            class="px-4 py-2.5 rounded-xl text-slate-700 hover:bg-slate-100 font-semibold text-sm cursor-pointer">
+            ยกเลิก
+          </button>
+          <button type="submit" id="user-form-submit-btn"
+            class="px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold text-sm cursor-pointer shadow-sm">
+            บันทึกข้อมูล
+          </button>
+        </div>
+      </form>
+
+    </div>
+  </dialog>
+
+
+  <!-- F. CONFIRMATION DIALOG -->
+  <dialog id="dialog-confirm" closedby="closerequest" aria-labelledby="confirm-dialog-title" class="app-dialog dialog-sm">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 p-6 space-y-5">
+      <div class="flex items-start gap-3.5">
+        <div id="confirm-dialog-icon" class="w-11 h-11 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center text-lg shrink-0">
+          <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+        </div>
+        <div class="min-w-0">
+          <h1 id="confirm-dialog-title" class="text-lg font-bold text-slate-900">ยืนยันการทำรายการ</h1>
+          <p id="confirm-dialog-message" class="text-sm text-slate-600 mt-1.5 whitespace-pre-line leading-relaxed"></p>
+        </div>
+      </div>
+      <div class="flex items-center justify-end gap-2.5 pt-2">
+        <button type="button" id="confirm-cancel-btn" autofocus
+          class="px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-sm cursor-pointer">
+          ยกเลิก
+        </button>
+        <button type="button" id="confirm-accept-btn"
+          class="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-sm cursor-pointer shadow-sm">
+          ยืนยัน
+        </button>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="app.js"></script>
 </body>
 
 </html>

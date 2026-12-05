@@ -1,14 +1,18 @@
 /**
- * ==========================================================================
- * ระบบเวียนเอกสาร HQD (HQD Document Circulation System)
- * Vanilla JavaScript (SPA Architecture, IIFE, Zero-Reload, Elder-Friendly UI)
- * --------------------------------------------------------------------------
- * v3 — ปรับปรุงสำหรับการใช้งานจริงในหน่วยงานขนาด ~20 คน
- *  - ทุกคำสั่งเขียนข้อมูลรอผลตอบกลับจริงจากเซิร์ฟเวอร์ (ไม่ใช้ no-cors)
- *  - คิวส่งการ "รับทราบ" ซ้ำอัตโนมัติเมื่อเน็ตหลุด (ข้อมูลไม่หาย)
- *  - แปลงวันที่ / รหัสพนักงานจาก Google Sheet ให้ถูกต้องเสมอ
- *  - แดชบอร์ดสรุป, รายงาน CSV, เปลี่ยน PIN, เลือกผู้รับตามแผนก
- * ==========================================================================
+ * ============================================================================
+ * ระบบเวียนเอกสารอิเล็กทรอนิกส์ HQD (Frontend Application v4.0)
+ * Vanilla JavaScript • Native <dialog> • 100% Google Sheets & Google Drive
+ * ----------------------------------------------------------------------------
+ * ไฮไลต์การออกแบบ v4.0:
+ *  - ฐานข้อมูลเดียว (Single Source of Truth): Google Sheets + Drive ผ่าน Apps Script
+ *  - เข้าสู่ระบบด้วยรหัสพนักงานอย่างเดียว (ไม่ต้องจำรหัสผ่าน/PIN)
+ *  - แยกโหมดการทำงานชัดเจน:
+ *      1) เอกสารของฉัน (มุมมองผู้รับหนังสือส่วนตัว)
+ *      2) จัดการหนังสือเวียน (สำหรับ Admin & Super Admin — อัปโหลด/แก้ไข/แทร็กรายเรื่อง & รายคน)
+ *      3) ตั้งค่าผู้ใช้งานและสิทธิ์ (เฉพาะ Super Admin เท่านั้น)
+ *  - รองรับแนบหลายไฟล์ + ลิงก์ภายนอก + สรุปหมายเหตุ + แก้ไขเอกสารเดิมโดยประวัติคนอ่านไม่หาย
+ *  - ป้องกันปัญหา "อัปโหลดสำเร็จแต่ขึ้นว่าไม่สำเร็จ" ด้วยการแยก uploadFile + ตรวจสอบซ้ำอัตโนมัติ
+ * ============================================================================
  */
 
 (() => {
@@ -18,175 +22,116 @@
      1. CONFIGURATION & CONSTANTS
      ========================================================================== */
   const CONFIG = {
-    // Supabase Configuration for Ultra-Fast Auth & Personnel Management
-    SUPABASE_URL: 'https://roeoqsmkveuehzqoeubn.supabase.co',
-    SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJvZW9xc21rdmV1ZWh6cW9ldWJuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTIzODE3OTYsImV4cCI6MjEwNzk1Nzc5Nn0.CfQOGiRSuOijaOS-8YLrHw09QlG0hkl417lnOhzZdq0',
-
-    // Google Apps Script Web App Deployment URL (Two-Way Sync for Circular Documents & Google Drive)
     GAS_API_URL: 'https://script.google.com/macros/s/AKfycbwh-PvW0UNXCz99CbzZJx9QJxhwL-M13P0fDn_55NTT_r942YryR6OuGhdmZiKlcVW_/exec',
-
-    // Google Sheet & Drive Source IDs (Master Reference)
     SHEET_MASTER_ID: '167gvGXW7EeK4fdKJED1TKhqRiMJmFkte5-sH3Ybigk8',
-    DRIVE_FOLDER_ID: '1kb08cT4u-vMIEA0de7eFcowlI-wiPqNE',
+    BOOTSTRAP_SUPERADMIN_ID: '020482', // นาย ธนพล จันทรพร
 
-    // LocalStorage Cache Keys for Instant 0-second loading
-    STORAGE_KEY_USER: 'HQD_CURRENT_USER_V1',
-    STORAGE_KEY_DATA: 'HQD_APP_DATA_V2',
-    STORAGE_KEY_FONT: 'HQD_FONT_SIZE_V1',
-    STORAGE_KEY_OVERRIDES: 'HQD_USER_ROLE_OVERRIDES_V1',
-    STORAGE_KEY_READ_DOCS: 'HQD_READ_DOCS_V2',
-    STORAGE_KEY_SORT: 'HQD_SYSTEM_SORT_ORDER_V1',
-    STORAGE_KEY_DELETED: 'HQD_DELETED_DOC_IDS_V2',
-    STORAGE_KEY_PENDING_ACKS: 'HQD_PENDING_ACKS_V1',
+    STORAGE_SESSION: 'HQD_V4_SESSION',
+    STORAGE_CACHE: 'HQD_V4_DATA_CACHE',
+    STORAGE_FONT: 'HQD_V4_FONT_SCALE',
+    STORAGE_OPENED: 'HQD_V4_OPENED_DOCS',
+    STORAGE_PENDING_ACKS: 'HQD_V4_PENDING_ACKS',
+    STORAGE_MODE: 'HQD_V4_ACTIVE_MODE',
 
-    // Sync & network behaviour (เหมาะกับผู้ใช้ ~20 คน ไม่ให้ Apps Script ทำงานหนักเกินไป)
     SYNC_INTERVAL_MS: 45000,
-    MIN_SYNC_GAP_MS: 8000,
+    MIN_SYNC_GAP_MS: 6000,
     REQUEST_TIMEOUT_MS: 30000,
-    LOGIN_TIMEOUT_MS: 15000,
-    UPLOAD_TIMEOUT_MS: 180000,
-
-    // Business rules
+    UPLOAD_TIMEOUT_MS: 120000,
     MAX_FILE_MB: 10,
     NEAR_DEADLINE_DAYS: 3,
-    OVERRIDE_TTL_MS: 3 * 60 * 1000,
-    DELETED_TTL_MS: 10 * 60 * 1000,
-    PENDING_LOCAL_DOC_TTL_MS: 2 * 60 * 1000,
-    PENDING_ACK_MAX_AGE_MS: 14 * 24 * 60 * 60 * 1000,
-    LOGIN_MAX_ATTEMPTS: 5,
-    LOGIN_LOCK_MS: 30000,
+    PENDING_ACK_TTL_MS: 14 * 24 * 60 * 60 * 1000,
   };
 
-  // Initialize Supabase Client (if library loaded)
-  const supa = (typeof window !== 'undefined' && window.supabase && CONFIG.SUPABASE_URL && CONFIG.SUPABASE_ANON_KEY)
-    ? window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY)
-    : null;
-
-  const SORT_OPTIONS = ['date-desc', 'date-asc', 'priority'];
-  const SORT_LABELS = {
-    'date-desc': 'วันที่: ใหม่ ➔ เก่า',
-    'date-asc': 'วันที่: เก่า ➔ ใหม่',
-    'priority': 'ความเร่งด่วน'
-  };
-  const SORT_ICONS = {
-    'date-desc': '<i class="fa-solid fa-arrow-down-wide-short text-hqd-600"></i>',
-    'date-asc': '<i class="fa-solid fa-arrow-up-short-wide text-hqd-600"></i>',
-    'priority': '<i class="fa-solid fa-fire-flame-curved text-rose-500"></i>'
-  };
-  const PRIORITY_RANK = { 'ด่วนที่สุด': 3, 'ด่วน': 2, 'ปกติ': 1 };
-  const DOC_TYPES = ['คำสั่ง', 'ประกาศ', 'หนังสือเวียน', 'บันทึกข้อความ', 'ระเบียบ/ข้อบังคับ', 'หนังสือทั่วไป'];
-  const DOC_TYPE_ICONS = {
-    'คำสั่ง': 'fa-file-invoice',
-    'ประกาศ': 'fa-bullhorn',
-    'หนังสือเวียน': 'fa-arrows-split-up-and-left',
-    'บันทึกข้อความ': 'fa-note-sticky',
-    'ระเบียบ/ข้อบังคับ': 'fa-scale-balanced',
-    'หนังสือทั่วไป': 'fa-file-lines'
-  };
-  const DOC_TYPE_COLORS = {
-    'คำสั่ง': 'bg-blue-50 text-blue-700 border-blue-300',
-    'ประกาศ': 'bg-indigo-50 text-indigo-700 border-indigo-300',
-    'หนังสือเวียน': 'bg-teal-50 text-teal-700 border-teal-300',
-    'บันทึกข้อความ': 'bg-amber-50 text-amber-800 border-amber-300',
-    'ระเบียบ/ข้อบังคับ': 'bg-purple-50 text-purple-700 border-purple-300',
-    'หนังสือทั่วไป': 'bg-slate-50 text-slate-700 border-slate-300'
-  };
-  const THAI_MONTHS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
   const APP_TITLE = 'ระบบเวียนเอกสาร HQD';
+  const THAI_MONTHS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+  const PRIORITY_RANK = { 'ด่วนที่สุด': 3, 'ด่วน': 2, 'ปกติ': 1 };
+  const ROLE_LABELS = {
+    superadmin: 'Super Admin',
+    admin: 'Admin (ผู้ส่งหนังสือ)',
+    user: 'User (ผู้รับหนังสือ)'
+  };
 
-
-  /* Default Master Personnel Seed (from Google Sheet 167gvGXW7EeK4fdKJED1TKhqRiMJmFkte5-sH3Ybigk8)
-     ใช้เฉพาะตอนเปิดครั้งแรกก่อนเชื่อมต่อเซิร์ฟเวอร์ได้เท่านั้น */
   const DEFAULT_USERS_SEED = [
-    { id: "000826", pin: "000826", name: "นาง วันทนา วีระถาวร", department: "พยาบาล", role: "user", email: "" },
-    { id: "001668", pin: "001668", name: "น.ส. ณัฏฐ์พิชญา ศรีตพงษ์", department: "เจ้าหน้าที่บริหารงานทั่วไป", role: "user", email: "" },
-    { id: "002610", pin: "002610", name: "น.ส. เสาวลักษณ์ เจริญสวัสดิ์", department: "นักวิชาการพัฒนาคุณภาพ", role: "user", email: "" },
-    { id: "003308", pin: "003308", name: "น.ส. วิมลภัทร์ โพธิ์ปริสุทธิ์", department: "เจ้าหน้าที่บริหารงานทั่วไป", role: "user", email: "" },
-    { id: "003613", pin: "003613", name: "น.ส. อัญชลี วงศ์ใหญ่", department: "พยาบาล", role: "user", email: "" },
-    { id: "003917", pin: "003917", name: "นาง พิมพ์สิรี กุลณัฐโภคิน", department: "พยาบาล", role: "user", email: "" },
-    { id: "004129", pin: "004129", name: "นาง นันทนา สุขสมนิรันดร", department: "พยาบาล", role: "user", email: "" },
-    { id: "004438", pin: "004438", name: "น.ส. กษมา ดุจเพ็ญ", department: "เจ้าหน้าที่บริหารงานทั่วไป", role: "user", email: "" },
-    { id: "004734", pin: "004734", name: "น.ส. นฤมล เกียรติศิริกุล", department: "พยาบาล", role: "user", email: "" },
-    { id: "005311", pin: "005311", name: "น.ส. ศกุณา เกิดเอนก", department: "ผู้ปฏิบัติงานบริหาร", role: "user", email: "" },
-    { id: "007931", pin: "007931", name: "น.ส. วิมลรัตน์ ชูรักษา", department: "พยาบาล", role: "user", email: "" },
-    { id: "010262", pin: "010262", name: "น.ส. นลิน เอี่ยมทัพ", department: "นักวิชาการพัฒนาคุณภาพ", role: "user", email: "" },
-    { id: "010268", pin: "010268", name: "น.ส. ณัฐภรณ์ เกิดลอย", department: "นักบริหารความเสี่ยง", role: "user", email: "" },
-    { id: "010291", pin: "010291", name: "น.ส. พิมพ์รัตน์ ชาญปรีชญา", department: "นักวิชาการพัฒนาคุณภาพ", role: "user", email: "" },
-    { id: "010363", pin: "010363", name: "น.ส. นิภาพร จีนไม้", department: "นักวิชาการพัฒนาคุณภาพ", role: "user", email: "" },
-    { id: "010427", pin: "010427", name: "นาง ศิริลักษณ์ เกี่ยวข้อง", department: "นักวิเคราะห์นโยบายและแผน", role: "user", email: "" },
-    { id: "010480", pin: "010480", name: "นาง รังสิมา เกียรติยุทธชาติ", department: "นักวิชาการพัฒนาคุณภาพ", role: "user", email: "" },
-    { id: "011587", pin: "011587", name: "น.ส. วิภาวี จำนงค์พลี", department: "พยาบาล", role: "user", email: "" },
-    { id: "011652", pin: "011652", name: "น.ส. รุจิลาภา จิรภาสคูณบุญ", department: "เจ้าหน้าที่บริหารงานทั่วไป", role: "user", email: "" },
-    { id: "014151", pin: "014151", name: "น.ส. มะลิวัลย์ แสงห้าว", department: "นักบริหารความเสี่ยง", role: "user", email: "" },
-    { id: "015467", pin: "015467", name: "น.ส. อังคณา ประการะโพธิ์", department: "ผู้ปฏิบัติงานบริหาร", role: "admin", email: "" },
-    { id: "020256", pin: "020256", name: "น.ส. ชมพูนุช เรืองประภาวุฒิ", department: "นักสังคมสงเคราะห์", role: "user", email: "" },
-    { id: "020482", pin: "020482", name: "นาย ธนพล จันทรพร", department: "เจ้าหน้าที่บริหารงานทั่วไป", role: "admin", email: "jarbtanapol@gmail.com" },
-    { id: "022655", pin: "022655", name: "น.ส. สมหมาย กุมผัน", department: "พยาบาล", role: "user", email: "" },
-    { id: "029744", pin: "029744", name: "นาย ทศพล อินทจักร", department: "นักวิชาการพัฒนาคุณภาพ", role: "user", email: "" },
-    { id: "029761", pin: "029761", name: "น.ส. รัตติกร เสนเอี่ยม", department: "นักบริหารความเสี่ยง", role: "user", email: "" }
+    { id: '000826', name: 'นาง วันทนา วีระถาวร', department: 'พยาบาล', role: 'user', email: '' },
+    { id: '001668', name: 'น.ส. ณัฏฐ์พิชญา ศรีตพงษ์', department: 'เจ้าหน้าที่บริหารงานทั่วไป', role: 'user', email: '' },
+    { id: '002610', name: 'น.ส. เสาวลักษณ์ เจริญสวัสดิ์', department: 'นักวิชาการพัฒนาคุณภาพ', role: 'user', email: '' },
+    { id: '003308', name: 'น.ส. วิมลภัทร์ โพธิ์ปริสุทธิ์', department: 'เจ้าหน้าที่บริหารงานทั่วไป', role: 'user', email: '' },
+    { id: '003613', name: 'น.ส. อัญชลี วงศ์ใหญ่', department: 'พยาบาล', role: 'user', email: '' },
+    { id: '003917', name: 'นาง พิมพ์สิรี กุลณัฐโภคิน', department: 'พยาบาล', role: 'user', email: '' },
+    { id: '004129', name: 'นาง นันทนา สุขสมนิรันดร', department: 'พยาบาล', role: 'user', email: '' },
+    { id: '004438', name: 'น.ส. กษมา ดุจเพ็ญ', department: 'เจ้าหน้าที่บริหารงานทั่วไป', role: 'user', email: '' },
+    { id: '004734', name: 'น.ส. นฤมล เกียรติศิริกุล', department: 'พยาบาล', role: 'user', email: '' },
+    { id: '005311', name: 'น.ส. ศกุณา เกิดเอนก', department: 'ผู้ปฏิบัติงานบริหาร', role: 'user', email: '' },
+    { id: '007931', name: 'น.ส. วิมลรัตน์ ชูรักษา', department: 'พยาบาล', role: 'user', email: '' },
+    { id: '010262', name: 'น.ส. นลิน เอี่ยมทัพ', department: 'นักวิชาการพัฒนาคุณภาพ', role: 'user', email: '' },
+    { id: '010268', name: 'น.ส. ณัฐภรณ์ เกิดลอย', department: 'นักบริหารความเสี่ยง', role: 'user', email: '' },
+    { id: '010291', name: 'น.ส. พิมพ์รัตน์ ชาญปรีชญา', department: 'นักวิชาการพัฒนาคุณภาพ', role: 'user', email: '' },
+    { id: '010363', name: 'น.ส. นิภาพร จีนไม้', department: 'นักวิชาการพัฒนาคุณภาพ', role: 'user', email: '' },
+    { id: '010427', name: 'นาง ศิริลักษณ์ เกี่ยวข้อง', department: 'นักวิเคราะห์นโยบายและแผน', role: 'user', email: '' },
+    { id: '010480', name: 'นาง รังสิมา เกียรติยุทธชาติ', department: 'นักวิชาการพัฒนาคุณภาพ', role: 'user', email: '' },
+    { id: '011587', name: 'น.ส. วิภาวี จำนงค์พลี', department: 'พยาบาล', role: 'user', email: '' },
+    { id: '011652', name: 'น.ส. รุจิลาภา จิรภาสคูณบุญ', department: 'เจ้าหน้าที่บริหารงานทั่วไป', role: 'user', email: '' },
+    { id: '014151', name: 'น.ส. มะลิวัลย์ แสงห้าว', department: 'นักบริหารความเสี่ยง', role: 'user', email: '' },
+    { id: '015467', name: 'น.ส. อังคณา ประการะโพธิ์', department: 'ผู้ปฏิบัติงานบริหาร', role: 'admin', email: '' },
+    { id: '020256', name: 'น.ส. ชมพูนุช เรืองประภาวุฒิ', department: 'นักสังคมสงเคราะห์', role: 'user', email: '' },
+    { id: '020482', name: 'นาย ธนพล จันทรพร', department: 'เจ้าหน้าที่บริหารงานทั่วไป', role: 'superadmin', email: 'jarbtanapol@gmail.com' },
+    { id: '022655', name: 'น.ส. สมหมาย กุมผัน', department: 'พยาบาล', role: 'user', email: '' },
+    { id: '029744', name: 'นาย ทศพล อินทจักร', department: 'นักวิชาการพัฒนาคุณภาพ', role: 'user', email: '' },
+    { id: '029761', name: 'น.ส. รัตติกร เสนเอี่ยม', department: 'นักบริหารความเสี่ยง', role: 'user', email: '' }
   ];
 
   /* ==========================================================================
-     2. GLOBAL STATE MANAGEMENT (SPA)
+     2. APPLICATION STATE
      ========================================================================== */
   const state = {
-    currentUser: null,        // Currently logged-in user object (ไม่มี PIN)
-    users: [],                // Master list of personnel
-    documents: [],            // Master list of circular documents
-    activeTab: 'docs',        // 'docs' | 'users'
-    docSubTab: 'pending',     // 'pending' (ยังไม่อ่าน) | 'acked' (อ่านแล้ว) | 'all' (ทั้งหมด)
-    isSyncing: false,         // Background sync flag
-    syncPromise: null,        // Shared promise for concurrent sync callers
-    lastSyncAt: 0,            // Timestamp of last sync attempt
-    lastSyncOkAt: 0,          // Timestamp of last successful sync
-    serverSupportsLogin: null,// true = Apps Script เวอร์ชันใหม่ (ตรวจ PIN ฝั่งเซิร์ฟเวอร์)
-    dataSignature: '',        // ใช้ตรวจว่าข้อมูลเปลี่ยนจริงก่อน re-render
-    modalStack: [],           // Stack of open modals [{ id, returnFocus }]
-    busyModals: new Set(),    // Modals that must not be closed (e.g. while uploading)
-    confirmResolver: null,    // Resolver for the custom confirm dialog
-    selectedCreateFile: null, // File object for upload
-    selectedTargetUserIds: new Set(), // Set of selected IDs for 'specific' target
-    localFiles: new Map(),    // docId -> File (เปิดดูไฟล์ได้ทันทีแม้ Drive ยังไม่พร้อม, ไม่บันทึกลงเครื่อง)
-    viewingDocId: null,       // Document currently open in viewer modal
-    trackingDocId: null,      // Document currently open in tracking modal
-    viewerObjectUrl: '',      // blob: URL that must be revoked on close
-    readDocIds: new Set(),    // Set of doc IDs opened/read by current user
+    currentUser: null,
+    users: [],
+    documents: [],
     systemSortOrder: 'date-desc',
-    loginFailures: 0,
-    loginLockedUntil: 0,
-    deptOptionsKey: '',
+    serverApiVersion: null,
+
+    activeMode: 'inbox',        // 'inbox' | 'manage-docs' | 'manage-users'
+    inboxTab: 'unread',         // 'unread' | 'read' | 'all'
+    manageSubTab: 'docs',       // 'docs' | 'staff'
+
+    isSyncing: false,
+    syncPromise: null,
+    lastSyncAt: 0,
+    lastSyncOkAt: 0,
+
+    openedDocIds: new Set(),
+    busyDialogs: new Set(),
+    confirmResolver: null,
+
+    // Document Viewer state
+    viewingDocId: null,
+    viewingAttachmentIndex: 0,
+    activeBlobUrls: [],
+
+    // Document Form (Create / Edit) state
+    editingDocId: '',
+    draftAttachments: [],       // [{ id, name, url, driveFileId, mimeType, size, kind: 'drive'|'link'|'local-file', file?: File }]
+    selectedRecipientIds: new Set(),
+
+    // Tracking Modals state
+    trackingDocId: null,
+    docTrackTab: 'unread',      // 'unread' | 'read'
+    trackingPersonId: null,
+    personTrackTab: 'unread',   // 'unread' | 'read'
   };
 
   /* ==========================================================================
-     3. SECURITY & UTILITY FUNCTIONS
+     3. CORE UTILITIES
      ========================================================================== */
   const $ = (id) => document.getElementById(id);
-  const safeOn = (idOrEl, event, handler) => {
-    const el = typeof idOrEl === 'string' ? $(idOrEl) : idOrEl;
-    if (el) el.addEventListener(event, handler);
+  const on = (elOrId, evt, fn) => {
+    const el = typeof elOrId === 'string' ? $(elOrId) : elOrId;
+    if (el) el.addEventListener(evt, fn);
   };
 
-  /** Infer document type from title or document properties */
-  const inferDocType = (doc) => {
-    if (!doc) return 'หนังสือทั่วไป';
-    if (doc.docType && doc.docType !== 'all') return doc.docType;
-    const t = String(doc.title || '').trim();
-    if (/^คำสั่ง/i.test(t)) return 'คำสั่ง';
-    if (/^ประกาศ/i.test(t)) return 'ประกาศ';
-    if (/^หนังสือเวียน/i.test(t) || /เวียน/i.test(t)) return 'หนังสือเวียน';
-    if (/^บันทึกข้อความ/i.test(t) || /^บันทึก/i.test(t)) return 'บันทึกข้อความ';
-    if (/^ระเบียบ/i.test(t) || /^ข้อบังคับ/i.test(t)) return 'ระเบียบ/ข้อบังคับ';
-    return 'หนังสือทั่วไป';
-  };
-
-
-  /**
-   * Escape HTML to strictly prevent Cross-Site Scripting (XSS)
-   * Essential requirement for rendering any external API or user input
-   */
-  const escapeHtml = (unsafe) => {
-    if (unsafe === null || unsafe === undefined) return '';
-    return String(unsafe)
+  const escapeHtml = (val) => {
+    if (val === null || val === undefined) return '';
+    return String(val)
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
@@ -197,54 +142,73 @@
   const pad2 = (n) => String(n).padStart(2, '0');
   const toYMD = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
   const nowStamp = () => {
-    const now = new Date();
-    return `${toYMD(now)} ${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+    const d = new Date();
+    return `${toYMD(d)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
   };
 
-  /**
-   * Normalize staff IDs for comparison.
-   * Google Sheet มักแปลง "000826" เป็นตัวเลข 826 — จึงเทียบแบบตัดเลข 0 นำหน้าออก
-   */
+  /** Normalize Staff IDs so "826" and "000826" always match cleanly */
   const normId = (raw) => {
     const s = String(raw === null || raw === undefined ? '' : raw).trim();
     return /^\d+$/.test(s) ? String(parseInt(s, 10)) : s.toLowerCase();
   };
 
-  /** Map any raw ID to the canonical ID used in the personnel list */
+  const padStaffId = (raw) => {
+    const s = String(raw === null || raw === undefined ? '' : raw).trim();
+    return (/^\d+$/.test(s) && s.length < 6) ? s.padStart(6, '0') : s;
+  };
+
   const canonicalId = (raw) => {
     const s = String(raw === null || raw === undefined ? '' : raw).trim();
     if (!s) return '';
-    const key = normId(s);
-    const found = state.users.find(u => normId(u.id) === key);
-    return found ? found.id : s;
+    const k = normId(s);
+    const u = state.users.find(x => normId(x.id) === k);
+    return u ? u.id : padStaffId(s);
   };
 
-  /** Parse "id1,id2" or array into a de-duplicated list of canonical IDs */
-  const parseIdList = (value) => {
-    let list = [];
-    if (Array.isArray(value)) list = value;
-    else if (typeof value === 'string' || typeof value === 'number') list = String(value).split(',');
+  const parseIdList = (val) => {
+    const raw = Array.isArray(val) ? val : String(val || '').split(',');
     const out = [];
     const seen = new Set();
-    list.forEach(item => {
-      const id = canonicalId(item);
-      if (!id || id.toLowerCase() === 'all') return;
-      const key = normId(id);
-      if (seen.has(key)) return;
-      seen.add(key);
-      out.push(id);
+    raw.forEach(item => {
+      const s = String(item === null || item === undefined ? '' : item).trim();
+      if (!s || s.toLowerCase() === 'all') return;
+      const cid = canonicalId(s);
+      const k = normId(cid);
+      if (!k || seen.has(k)) return;
+      seen.add(k);
+      out.push(cid);
     });
     return out;
   };
 
-  /**
-   * Normalize any date representation to "YYYY-MM-DD" (local date).
-   * รองรับ: "2026-10-16", ISO, "Date(2026,9,16)" (gviz), "16/10/2569", Date.toString() จาก Apps Script
-   */
-  const normalizeDate = (value) => {
-    if (value === null || value === undefined || value === '') return '';
-    if (value instanceof Date) return isNaN(value.getTime()) ? '' : toYMD(value);
-    const s = String(value).trim();
+  const normalizeRole = (raw) => {
+    const r = String(raw || 'user').trim().toLowerCase().replace(/[\s_-]+/g, '');
+    if (r === 'superadmin') return 'superadmin';
+    if (r === 'admin') return 'admin';
+    return 'user';
+  };
+
+  const normalizePriority = (raw) => {
+    const p = String(raw || 'ปกติ').trim();
+    if (p === 'ด่วนที่สุด') return 'ด่วนที่สุด';
+    if (p === 'ด่วน' || p === 'ด่วนมาก') return 'ด่วน';
+    return 'ปกติ';
+  };
+
+  const inferDocType = (titleRaw) => {
+    const t = String(titleRaw || '').trim();
+    if (/^คำสั่ง/.test(t)) return 'คำสั่ง';
+    if (/^ประกาศ/.test(t)) return 'ประกาศ';
+    if (/^บันทึก/.test(t)) return 'บันทึกข้อความ';
+    if (/^(ระเบียบ|ข้อบังคับ)/.test(t)) return 'ระเบียบ/ข้อบังคับ';
+    if (/เวียน/.test(t)) return 'หนังสือเวียน';
+    return 'หนังสือเวียน';
+  };
+
+  const normalizeDate = (val) => {
+    if (!val) return '';
+    if (val instanceof Date) return isNaN(val.getTime()) ? '' : toYMD(val);
+    const s = String(val).trim();
     if (!s) return '';
 
     let m = s.match(/^Date\((\d{4}),\s*(\d{1,2}),\s*(\d{1,2})/);
@@ -277,139 +241,103 @@
     return '';
   };
 
-  const ymdToLocalDate = (ymd) => {
+  const ymdToDate = (ymd) => {
     if (!ymd) return null;
-    const [y, mo, d] = ymd.split('-').map(Number);
-    return new Date(y, mo - 1, d);
+    const [y, m, d] = ymd.split('-').map(Number);
+    return new Date(y, m - 1, d);
   };
 
-  /** Whole days from today until the given date (0 = today, negative = overdue) */
-  const daysUntil = (value) => {
-    const target = ymdToLocalDate(normalizeDate(value));
-    if (!target) return null;
+  const daysUntil = (val) => {
+    const d = ymdToDate(normalizeDate(val));
+    if (!d) return null;
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    return Math.round((target.getTime() - today.getTime()) / 86400000);
+    return Math.round((d.getTime() - today.getTime()) / 86400000);
   };
 
-  const toTimestamp = (value) => {
-    if (!value) return 0;
-    const direct = new Date(value).getTime();
+  const toTimestamp = (val) => {
+    if (!val) return 0;
+    const clean = String(val).trim();
+    const direct = new Date(clean.replace(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})/, '$1T$2')).getTime();
     if (!isNaN(direct)) return direct;
-    const d = ymdToLocalDate(normalizeDate(value));
+    const d = ymdToDate(normalizeDate(clean));
     return d ? d.getTime() : 0;
   };
 
-  /**
-   * Format Thai Date (e.g., "26 ก.ย. 2569")
-   */
-  const formatThaiDate = (value) => {
-    const ymd = normalizeDate(value);
-    if (!ymd) return '-';
+  const formatThaiDate = (val) => {
+    const ymd = normalizeDate(val);
+    if (!ymd) return 'ไม่กำหนดวันสิ้นสุด';
     const [y, m, d] = ymd.split('-').map(Number);
     return `${d} ${THAI_MONTHS[m - 1]} ${y + 543}`;
   };
 
-  /**
-   * Format Thai Date & Time (e.g., "26 ก.ย. 2569 เวลา 10:30 น.")
-   */
-  const formatThaiDateTime = (value) => {
-    const s = String(value || '').trim();
+  const formatThaiDateTime = (val) => {
+    const s = String(val || '').trim();
     if (!s) return '-';
     const m = s.match(/^(\d{4}-\d{1,2}-\d{1,2})[ T](\d{1,2}):(\d{2})/);
     if (m && !/(Z|[+-]\d{2}:?\d{2})$/.test(s)) {
-      return `${formatThaiDate(m[1])} เวลา ${pad2(m[2])}:${m[3]} น.`;
+      return `${formatThaiDate(m[1])} ${pad2(m[2])}:${m[3]} น.`;
     }
     const d = new Date(s);
     if (!isNaN(d.getTime())) {
-      return `${formatThaiDate(toYMD(d))} เวลา ${pad2(d.getHours())}:${pad2(d.getMinutes())} น.`;
+      return `${formatThaiDate(toYMD(d))} ${pad2(d.getHours())}:${pad2(d.getMinutes())} น.`;
     }
     return formatThaiDate(s);
   };
 
-  const formatTime = (ts) => {
-    if (!ts) return '';
-    const d = new Date(ts);
-    return `${pad2(d.getHours())}:${pad2(d.getMinutes())} น.`;
+  const formatBytes = (bytes) => {
+    const n = Number(bytes || 0);
+    if (!n) return '';
+    if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`;
+    return `${(n / (1024 * 1024)).toFixed(1)} MB`;
   };
 
-  const normalizePriority = (value) => {
-    let p = String(value || 'ปกติ').trim();
-    if (p === 'ด่วนมาก') p = 'ด่วน';
-    return PRIORITY_RANK[p] ? p : 'ปกติ';
-  };
-
-  const isCurrentAdmin = () => !!(state.currentUser && state.currentUser.role === 'admin');
   const meId = () => (state.currentUser ? state.currentUser.id : '');
+  const isSuperAdmin = () => Boolean(state.currentUser && state.currentUser.role === 'superadmin');
+  const canManageDocs = () => Boolean(state.currentUser && (state.currentUser.role === 'admin' || state.currentUser.role === 'superadmin'));
 
-  /**
-   * Elder-friendly Toast Notification System
-   */
-  const showToast = (message, type = 'info', duration = 4500) => {
-    const container = $('toast-container');
-    if (!container) return;
+  const showToast = (message, tone = 'info', duration = 4200) => {
+    const wrap = $('toast-container');
+    if (!wrap) return;
 
-    const toast = document.createElement('div');
-    toast.className = 'toast-msg p-4 text-lg font-bold flex items-center gap-3 transition-all cursor-pointer pointer-events-auto border-2';
-    toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
+    const item = document.createElement('div');
+    item.setAttribute('role', tone === 'error' ? 'alert' : 'status');
 
-    let iconClass = 'fa-solid fa-circle-info text-hqd-600 text-2xl';
-    let bgClasses = 'bg-white text-slate-800 border-slate-300';
-
-    if (type === 'success') {
-      iconClass = 'fa-solid fa-circle-check text-emerald-600 text-3xl';
-      bgClasses = 'bg-emerald-50 text-emerald-900 border-emerald-400';
-    } else if (type === 'error') {
-      iconClass = 'fa-solid fa-triangle-exclamation text-rose-600 text-3xl';
-      bgClasses = 'bg-rose-50 text-rose-900 border-rose-400';
-      duration = Math.max(duration, 7000);
-    } else if (type === 'warning') {
-      iconClass = 'fa-solid fa-circle-exclamation text-amber-600 text-3xl';
-      bgClasses = 'bg-amber-50 text-amber-900 border-amber-400';
-      duration = Math.max(duration, 6000);
+    let palette = 'bg-white border-slate-200 text-slate-800';
+    let icon = 'fa-circle-info text-brand-600';
+    if (tone === 'success') {
+      palette = 'bg-emerald-50 border-emerald-300 text-emerald-950';
+      icon = 'fa-circle-check text-emerald-600';
+    } else if (tone === 'warning') {
+      palette = 'bg-amber-50 border-amber-300 text-amber-950';
+      icon = 'fa-circle-exclamation text-amber-600';
+      duration = Math.max(duration, 5500);
+    } else if (tone === 'error') {
+      palette = 'bg-rose-50 border-rose-300 text-rose-950';
+      icon = 'fa-triangle-exclamation text-rose-600';
+      duration = Math.max(duration, 6500);
     }
 
-    toast.className += ` ${bgClasses}`;
-    toast.innerHTML = `
-      <i class="${iconClass}" aria-hidden="true"></i>
-      <div class="flex-1">${escapeHtml(message)}</div>
-      <button type="button" class="text-slate-400 hover:text-slate-700 text-xl p-1" aria-label="ปิดข้อความ">
+    item.className = `toast-item px-4 py-3 border flex items-start gap-3 text-sm font-medium cursor-pointer ${palette}`;
+    item.innerHTML = `
+      <i class="fa-solid ${icon} text-lg mt-0.5 shrink-0" aria-hidden="true"></i>
+      <div class="flex-1 leading-snug">${escapeHtml(message)}</div>
+      <button type="button" class="text-slate-400 hover:text-slate-600 min-h-0 p-0.5" aria-label="ปิดการแจ้งเตือน">
         <i class="fa-solid fa-xmark" aria-hidden="true"></i>
       </button>
     `;
 
-    toast.addEventListener('click', () => toast.remove());
-    container.appendChild(toast);
-
-    // จำกัดจำนวน toast บนจอ ไม่ให้รกสายตา
-    while (container.children.length > 4) container.firstElementChild.remove();
+    item.addEventListener('click', () => item.remove());
+    wrap.appendChild(item);
+    while (wrap.children.length > 4) wrap.firstElementChild.remove();
 
     setTimeout(() => {
-      if (toast.parentNode) {
-        toast.style.opacity = '0';
-        toast.style.transform = 'translateY(-10px)';
-        setTimeout(() => toast.remove(), 300);
+      if (item.parentNode) {
+        item.style.opacity = '0';
+        item.style.transition = 'opacity 0.2s ease';
+        setTimeout(() => item.remove(), 220);
       }
     }, duration);
-  };
-
-  /** Download rows as an Excel-friendly UTF-8 CSV (with BOM for Thai text) */
-  const downloadCsv = (filename, rows) => {
-    const escapeCell = (cell) => {
-      let s = String(cell === null || cell === undefined ? '' : cell);
-      if (/^[=+\-@]/.test(s)) s = `'${s}`; // ป้องกัน CSV/Formula injection
-      return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-    };
-    const csv = rows.map(r => r.map(escapeCell).join(',')).join('\r\n');
-    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 2000);
   };
 
   const copyText = async (text) => {
@@ -420,7 +348,6 @@
       try {
         const ta = document.createElement('textarea');
         ta.value = text;
-        ta.setAttribute('readonly', '');
         ta.style.position = 'fixed';
         ta.style.opacity = '0';
         document.body.appendChild(ta);
@@ -434,787 +361,518 @@
     }
   };
 
-  const readFileAsDataURL = (file) => new Promise((resolve, reject) => {
+  const downloadCsv = (filename, rows) => {
+    const esc = (cell) => {
+      let s = String(cell === null || cell === undefined ? '' : cell);
+      if (/^[=+\-@]/.test(s)) s = `'${s}`;
+      return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const csv = rows.map(r => r.map(esc).join(',')).join('\r\n');
+    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  };
+
+  const fileToDataUrl = (file) => new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(reader.error || new Error('อ่านไฟล์ไม่สำเร็จ'));
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('ไม่สามารถอ่านไฟล์ได้'));
     reader.readAsDataURL(file);
   });
 
   /* ==========================================================================
-     4. STATUS & GLOW EFFECT ENGINE (Core Requirement)
+     4. NATIVE <dialog> HELPERS & LIGHT-DISMISS FALLBACK
      ========================================================================== */
-  const isAssignedTo = (doc, userId) =>
-    doc.targetType === 'all' || (Array.isArray(doc.targetUsers) && doc.targetUsers.includes(userId));
-
-  const isAckedBy = (doc, userId) =>
-    Array.isArray(doc.acknowledgedUsers) && doc.acknowledgedUsers.includes(userId);
-
-  /** Targets of a document limited to people who still exist in the personnel list */
-  const getDocTargets = (doc) => {
-    if (doc.targetType === 'all') return state.users.map(u => u.id);
-    const ids = Array.isArray(doc.targetUsers) ? doc.targetUsers : [];
-    if (state.users.length === 0) return ids;
-    const known = new Set(state.users.map(u => u.id));
-    return ids.filter(id => known.has(id));
+  const openDialog = (id) => {
+    const dlg = $(id);
+    if (!dlg || typeof dlg.showModal !== 'function') return;
+    if (!dlg.open) {
+      dlg.returnValue = '';
+      dlg.showModal();
+    }
   };
 
-  /** Accurate acknowledgement stats (นับเฉพาะผู้ที่เป็นกลุ่มเป้าหมายจริง) */
-  const getDocStats = (doc) => {
-    const targets = getDocTargets(doc);
-    const ackSet = new Set(doc.acknowledgedUsers || []);
-    const ackedIds = targets.filter(id => ackSet.has(id));
-    const total = targets.length;
-    return {
-      targets,
-      ackSet,
-      ackedIds,
-      ackCount: ackedIds.length,
-      total,
-      percent: total ? Math.round((ackedIds.length / total) * 100) : 0,
-      isComplete: total > 0 && ackedIds.length >= total
-    };
+  const closeDialog = (id, { force = false } = {}) => {
+    const dlg = $(id);
+    if (!dlg || !dlg.open) return;
+    if (!force && state.busyDialogs.has(id)) {
+      showToast('กรุณารอให้ระบบบันทึกข้อมูลเสร็จสิ้นก่อน', 'warning');
+      return;
+    }
+    dlg.close();
   };
 
-  /**
-   * Determine Document Status and Glow Effect Class
-   * 🟢 Green: Admin = รับทราบครบทุกคน / User = ท่านรับทราบแล้ว
-   * 🟡 Yellow/Orange: Near deadline within 3 days (รวมวันนี้)
-   * 🔴 Red: Overdue and still not acknowledged
-   * ⚪ None: Normal document
-   */
-  const calculateDocStatus = (doc) => {
-    const isAdmin = isCurrentAdmin();
-    const stats = getDocStats(doc);
-    const done = isAdmin ? stats.isComplete : isAckedBy(doc, meId());
+  const setupDialogs = () => {
+    document.querySelectorAll('dialog.app-dialog').forEach(dlg => {
+      dlg.addEventListener('cancel', (e) => {
+        if (state.busyDialogs.has(dlg.id)) {
+          e.preventDefault();
+          showToast('กรุณารอให้ระบบบันทึกข้อมูลเสร็จสิ้นก่อน', 'warning');
+        }
+      });
 
-    if (done) {
-      return {
-        glowClass: 'glow-green',
-        statusKey: 'glow-green',
-        badgeColor: 'bg-emerald-50 text-emerald-800 border-emerald-300',
-        iconHtml: '<i class="fa-solid fa-circle-check text-emerald-600" aria-hidden="true"></i>',
-        text: isAdmin ? 'รับทราบครบทุกคน' : 'ท่านรับทราบแล้ว',
-        days: null,
-        stats
+      dlg.addEventListener('close', () => {
+        dlg.returnValue = '';
+        if (dlg.id === 'dialog-viewer') cleanupViewerMedia();
+        if (dlg.id === 'dialog-confirm' && state.confirmResolver) {
+          const resolve = state.confirmResolver;
+          state.confirmResolver = null;
+          resolve(false);
+        }
+      });
+    });
+
+    // Fallback for browsers without declarative <dialog closedby="any"> support (e.g. Safari)
+    if (typeof HTMLDialogElement !== 'undefined' && !('closedBy' in HTMLDialogElement.prototype)) {
+      const isOutside = (e, dialog) => {
+        const r = dialog.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
       };
+      document.querySelectorAll('dialog[closedby="any"]').forEach(dialog => {
+        let pressedOutside = false;
+        dialog.addEventListener('pointerdown', (e) => {
+          pressedOutside = e.target === dialog && isOutside(e, dialog);
+        });
+        dialog.addEventListener('pointerup', (e) => {
+          if (pressedOutside && e.target === dialog && isOutside(e, dialog) && !state.busyDialogs.has(dialog.id)) {
+            dialog.close();
+          }
+          pressedOutside = false;
+        });
+      });
     }
 
-    const days = daysUntil(doc.endDate);
-
-    if (days === null) {
-      return {
-        glowClass: 'glow-none',
-        statusKey: 'glow-none',
-        badgeColor: 'bg-slate-100 text-slate-700 border-slate-300',
-        iconHtml: '<i class="fa-solid fa-calendar text-slate-500" aria-hidden="true"></i>',
-        text: 'ไม่ระบุวันครบกำหนด',
-        days,
-        stats
-      };
-    }
-
-    if (days < 0) {
-      return {
-        glowClass: 'glow-red',
-        statusKey: 'glow-red',
-        badgeColor: 'bg-rose-50 text-rose-800 border-rose-300',
-        iconHtml: '<i class="fa-solid fa-circle-exclamation text-rose-600" aria-hidden="true"></i>',
-        text: `เกินกำหนด ${Math.abs(days)} วัน`,
-        days,
-        stats
-      };
-    }
-
-    if (days <= CONFIG.NEAR_DEADLINE_DAYS) {
-      return {
-        glowClass: 'glow-yellow',
-        statusKey: 'glow-yellow',
-        badgeColor: 'bg-amber-50 text-amber-900 border-amber-300',
-        iconHtml: '<i class="fa-solid fa-clock text-amber-600" aria-hidden="true"></i>',
-        text: days === 0 ? 'ครบกำหนดวันนี้!' : `เหลืออีก ${days} วัน`,
-        days,
-        stats
-      };
-    }
-
-    return {
-      glowClass: 'glow-none',
-      statusKey: 'glow-none',
-      badgeColor: 'bg-slate-100 text-slate-700 border-slate-300',
-      iconHtml: '<i class="fa-solid fa-calendar text-slate-500" aria-hidden="true"></i>',
-      text: `เหลือเวลา ${days} วัน`,
-      days,
-      stats
-    };
+    document.querySelectorAll('[data-close-dialog]').forEach(btn => {
+      btn.addEventListener('click', () => closeDialog(btn.getAttribute('data-close-dialog')));
+    });
   };
+
+  const confirmModal = ({ title, message, confirmText = 'ยืนยัน', tone = 'danger' }) => new Promise(resolve => {
+    if (state.confirmResolver) state.confirmResolver(false);
+    $('confirm-dialog-title').textContent = title;
+    $('confirm-dialog-message').textContent = message;
+    const acceptBtn = $('confirm-accept-btn');
+    const iconBox = $('confirm-dialog-icon');
+    acceptBtn.textContent = confirmText;
+
+    if (tone === 'danger') {
+      acceptBtn.className = 'px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-sm cursor-pointer shadow-sm';
+      iconBox.className = 'w-11 h-11 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center text-lg shrink-0';
+      iconBox.innerHTML = '<i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>';
+    } else {
+      acceptBtn.className = 'px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold text-sm cursor-pointer shadow-sm';
+      iconBox.className = 'w-11 h-11 rounded-xl bg-brand-50 text-brand-600 flex items-center justify-center text-lg shrink-0';
+      iconBox.innerHTML = '<i class="fa-solid fa-circle-question" aria-hidden="true"></i>';
+    }
+
+    state.confirmResolver = resolve;
+    openDialog('dialog-confirm');
+  });
 
   /* ==========================================================================
-     5. PERSISTENCE & LOCAL CACHE (Instant 0s Load)
+     5. LOCAL CACHE & OFFLINE ACKNOWLEDGEMENT QUEUE
      ========================================================================== */
-  const readJSON = (key, fallback) => {
+  const readJson = (key, fallback) => {
     try {
       const raw = localStorage.getItem(key);
-      return raw === null ? fallback : JSON.parse(raw);
+      return raw ? JSON.parse(raw) : fallback;
     } catch {
       return fallback;
     }
   };
 
-  const writeJSON = (key, value) => {
+  const writeJson = (key, val) => {
     try {
-      localStorage.setItem(key, JSON.stringify(value));
-      return true;
+      localStorage.setItem(key, JSON.stringify(val));
     } catch (e) {
-      console.warn('localStorage write failed:', key, e);
-      return false;
+      console.warn('Storage warning:', key, e);
     }
   };
 
-  // --- Session (จดจำในเครื่อง = localStorage, ไม่จดจำ = sessionStorage) ---
-  const sessionSafeUser = (u) => u ? ({
-    id: u.id, name: u.name, department: u.department, role: u.role, email: u.email || ''
-  }) : null;
+  const cleanLegacyStorage = () => {
+    [
+      'HQD_APP_DATA_V1', 'HQD_APP_DATA_V2', 'HQD_DOC_FILES_V1',
+      'HQD_USER_ROLE_OVERRIDES_V1', 'HQD_DELETED_DOC_IDS_V1', 'HQD_DELETED_DOC_IDS_V2'
+    ].forEach(k => {
+      try { localStorage.removeItem(k); } catch { /* ignore */ }
+    });
+  };
 
-  const saveSession = (user, remember) => {
+  const saveSession = (user, remember = true) => {
+    const safe = user ? { id: user.id, name: user.name, department: user.department, role: user.role, email: user.email || '' } : null;
     try {
-      localStorage.removeItem(CONFIG.STORAGE_KEY_USER);
-      sessionStorage.removeItem(CONFIG.STORAGE_KEY_USER);
-      const store = remember ? localStorage : sessionStorage;
-      store.setItem(CONFIG.STORAGE_KEY_USER, JSON.stringify(sessionSafeUser(user)));
-    } catch (e) {
-      console.warn('saveSession error:', e);
-    }
+      localStorage.removeItem(CONFIG.STORAGE_SESSION);
+      sessionStorage.removeItem(CONFIG.STORAGE_SESSION);
+      if (safe) {
+        (remember ? localStorage : sessionStorage).setItem(CONFIG.STORAGE_SESSION, JSON.stringify(safe));
+      }
+    } catch { /* ignore */ }
   };
 
   const loadSession = () => {
     try {
-      const raw = localStorage.getItem(CONFIG.STORAGE_KEY_USER) || sessionStorage.getItem(CONFIG.STORAGE_KEY_USER);
-      const parsed = raw ? JSON.parse(raw) : null;
-      return parsed && parsed.id ? parsed : null;
+      const raw = localStorage.getItem(CONFIG.STORAGE_SESSION) || sessionStorage.getItem(CONFIG.STORAGE_SESSION);
+      return raw ? JSON.parse(raw) : null;
     } catch {
       return null;
     }
   };
 
-  const updateStoredSession = () => {
-    if (!state.currentUser) return;
-    let remember = true;
-    try { remember = localStorage.getItem(CONFIG.STORAGE_KEY_USER) !== null || sessionStorage.getItem(CONFIG.STORAGE_KEY_USER) === null; } catch { /* ignore */ }
-    saveSession(state.currentUser, remember);
-  };
-
-  const clearSession = () => {
+  const isRememberedSession = () => {
     try {
-      localStorage.removeItem(CONFIG.STORAGE_KEY_USER);
-      sessionStorage.removeItem(CONFIG.STORAGE_KEY_USER);
-    } catch { /* ignore */ }
+      return localStorage.getItem(CONFIG.STORAGE_SESSION) !== null || sessionStorage.getItem(CONFIG.STORAGE_SESSION) === null;
+    } catch {
+      return true;
+    }
   };
 
-  // --- Role overrides (ใช้ชั่วคราวระหว่างรอเซิร์ฟเวอร์ยืนยัน) ---
-  const getRoleOverrides = () => {
-    const all = readJSON(CONFIG.STORAGE_KEY_OVERRIDES, {});
-    const now = Date.now();
-    const valid = {};
-    Object.keys(all || {}).forEach(id => {
-      const o = all[id];
-      if (o && o.role && now - (o.timestamp || 0) < CONFIG.OVERRIDE_TTL_MS) valid[id] = o;
-    });
-    return valid;
+  const loadOpenedDocs = (userId) => {
+    const map = readJson(CONFIG.STORAGE_OPENED, {});
+    state.openedDocIds = new Set(userId && Array.isArray(map[userId]) ? map[userId] : []);
   };
 
-  const saveRoleOverride = (userId, role) => {
-    const overrides = getRoleOverrides();
-    overrides[userId] = { role, timestamp: Date.now() };
-    writeJSON(CONFIG.STORAGE_KEY_OVERRIDES, overrides);
+  const markDocOpened = (docId) => {
+    const uid = meId();
+    if (!uid || !docId) return;
+    state.openedDocIds.add(docId);
+    const map = readJson(CONFIG.STORAGE_OPENED, {});
+    const set = new Set(Array.isArray(map[uid]) ? map[uid] : []);
+    set.add(docId);
+    map[uid] = Array.from(set).slice(-400);
+    writeJson(CONFIG.STORAGE_OPENED, map);
   };
 
-  const deleteRoleOverride = (userId) => {
-    const overrides = getRoleOverrides();
-    delete overrides[userId];
-    writeJSON(CONFIG.STORAGE_KEY_OVERRIDES, overrides);
-  };
-
-  // --- Opened (viewed) documents per user ---
-  const loadUserReadDocs = (userId) => {
-    const all = readJSON(CONFIG.STORAGE_KEY_READ_DOCS, {});
-    state.readDocIds = new Set(userId && all[userId] ? all[userId] : []);
-  };
-
-  const markDocAsRead = (docId) => {
-    if (!state.currentUser || !docId) return;
-    const userId = state.currentUser.id;
-    state.readDocIds.add(docId);
-    const all = readJSON(CONFIG.STORAGE_KEY_READ_DOCS, {});
-    const list = new Set(all[userId] || []);
-    list.add(docId);
-    all[userId] = Array.from(list).slice(-300);
-    writeJSON(CONFIG.STORAGE_KEY_READ_DOCS, all);
-  };
-
-  const hasDocBeenRead = (docId) => state.readDocIds.has(docId);
-
-  // --- Deleted documents tracker (กันเอกสารที่เพิ่งลบโผล่กลับมาระหว่างซิงค์) ---
-  const getDeletedDocIds = () => {
-    const map = readJSON(CONFIG.STORAGE_KEY_DELETED, {});
-    const now = Date.now();
-    const valid = {};
-    Object.keys(map || {}).forEach(id => {
-      if (now - map[id] < CONFIG.DELETED_TTL_MS) valid[id] = map[id];
-    });
-    return valid;
-  };
-
-  const addDeletedDocId = (docId) => {
-    const map = getDeletedDocIds();
-    map[docId] = Date.now();
-    writeJSON(CONFIG.STORAGE_KEY_DELETED, map);
-  };
-
-  const removeDeletedDocId = (docId) => {
-    const map = getDeletedDocIds();
-    delete map[docId];
-    writeJSON(CONFIG.STORAGE_KEY_DELETED, map);
-  };
-
-  // --- Pending acknowledgements queue (ส่งซ้ำอัตโนมัติจนกว่าเซิร์ฟเวอร์ยืนยัน) ---
   const getPendingAcks = () => {
-    const list = readJSON(CONFIG.STORAGE_KEY_PENDING_ACKS, []);
+    const list = readJson(CONFIG.STORAGE_PENDING_ACKS, []);
     const now = Date.now();
-    return (Array.isArray(list) ? list : []).filter(a => a && a.docId && a.userId && now - (a.queuedAt || 0) < CONFIG.PENDING_ACK_MAX_AGE_MS);
+    return (Array.isArray(list) ? list : []).filter(a => a && a.docId && a.userId && (now - (a.queuedAt || 0) < CONFIG.PENDING_ACK_TTL_MS));
   };
 
-  const addPendingAck = (docId, userId, ackAt) => {
-    const list = getPendingAcks().filter(a => !(a.docId === docId && a.userId === userId));
+  const queuePendingAck = (docId, userId, ackAt) => {
+    const list = getPendingAcks().filter(a => !(a.docId === docId && normId(a.userId) === normId(userId)));
     list.push({ docId, userId, ackAt, queuedAt: Date.now() });
-    writeJSON(CONFIG.STORAGE_KEY_PENDING_ACKS, list);
+    writeJson(CONFIG.STORAGE_PENDING_ACKS, list);
   };
 
-  const removePendingAck = (docId, userId) => {
-    writeJSON(CONFIG.STORAGE_KEY_PENDING_ACKS, getPendingAcks().filter(a => !(a.docId === docId && a.userId === userId)));
+  const clearPendingAck = (docId, userId) => {
+    const list = getPendingAcks().filter(a => !(a.docId === docId && normId(a.userId) === normId(userId)));
+    writeJson(CONFIG.STORAGE_PENDING_ACKS, list);
   };
 
-  // --- Master data cache ---
-  const saveToLocalCache = () => {
-    const stripPins = state.serverSupportsLogin === true;
-    const users = state.users.map(u => {
-      if (!stripPins) return u;
-      const { pin, ...rest } = u;
-      return rest;
-    });
-    // ห้ามเก็บไฟล์ base64 ลง localStorage (เกินโควตาและทำให้แคชทั้งก้อนบันทึกไม่ได้)
-    const documents = state.documents.map(d => {
-      const { fileBase64, ...rest } = d;
-      if (rest.fileUrl && /^(data|blob):/.test(rest.fileUrl)) rest.fileUrl = '';
-      return rest;
-    });
-    writeJSON(CONFIG.STORAGE_KEY_DATA, {
-      users,
-      documents,
-      serverSupportsLogin: state.serverSupportsLogin,
-      savedAt: new Date().toISOString()
-    });
-  };
-
-  const loadFromLocalCache = () => {
-    // Clean up obsolete cache keys (เคยเก็บไฟล์ base64 ทำให้พื้นที่เต็ม)
-    ['HQD_APP_DATA_V1', 'HQD_READ_DOCS_V1', 'HQD_DOC_FILES_V1', 'HQD_DELETED_DOC_IDS_V1'].forEach(k => {
-      try { localStorage.removeItem(k); } catch { /* ignore */ }
-    });
-
-    const savedSort = localStorage.getItem(CONFIG.STORAGE_KEY_SORT);
-    state.systemSortOrder = SORT_OPTIONS.includes(savedSort) ? savedSort : 'date-desc';
-
-    const cached = readJSON(CONFIG.STORAGE_KEY_DATA, null);
-    if (cached && Array.isArray(cached.users) && cached.users.length > 0) {
-      state.users = cached.users.map(normalizeUser).filter(Boolean);
-    } else {
-      state.users = DEFAULT_USERS_SEED.map(normalizeUser);
-    }
-    state.documents = cached && Array.isArray(cached.documents)
-      ? cached.documents.filter(d => d && d.id).map(d => ({ ...d, isPendingLocal: false }))
-      : [];
-    if (cached && typeof cached.serverSupportsLogin === 'boolean') {
-      state.serverSupportsLogin = cached.serverSupportsLogin;
-    }
-
-    applyRoleOverrides();
-    mergePendingAcksIntoDocs();
-
-    const session = loadSession();
-    if (session) {
-      const match = state.users.find(u => normId(u.id) === normId(session.id));
-      state.currentUser = sessionSafeUser(match || session);
-      loadUserReadDocs(state.currentUser.id);
-    }
-  };
-
-  const applyRoleOverrides = () => {
-    const overrides = getRoleOverrides();
-    state.users = state.users.map(u => {
-      const o = overrides[u.id];
-      if (!o) return u;
-      if (o.role === u.role) return u;
-      return { ...u, role: o.role };
-    });
-  };
-
-  /** Re-apply locally queued acknowledgements so they never "disappear" from the UI */
-  const mergePendingAcksIntoDocs = () => {
+  const mergePendingAcks = () => {
     const pending = getPendingAcks();
-    if (!pending.length) return;
     pending.forEach(p => {
       const doc = state.documents.find(d => d.id === p.docId);
       if (!doc) return;
-      if (!Array.isArray(doc.acknowledgedUsers)) doc.acknowledgedUsers = [];
-      if (!doc.acknowledgedUsers.includes(p.userId)) doc.acknowledgedUsers.push(p.userId);
-      if (!doc.acknowledgedDetails) doc.acknowledgedDetails = {};
-      if (!doc.acknowledgedDetails[p.userId]) doc.acknowledgedDetails[p.userId] = p.ackAt;
+      const cid = canonicalId(p.userId);
+      if (!doc.acknowledgedUsers.some(u => normId(u) === normId(cid))) {
+        doc.acknowledgedUsers.push(cid);
+      }
+      if (!doc.acknowledgedDetails[cid]) {
+        doc.acknowledgedDetails[cid] = p.ackAt;
+      }
+    });
+  };
+
+  const saveCache = () => {
+    writeJson(CONFIG.STORAGE_CACHE, {
+      users: state.users,
+      documents: state.documents,
+      systemSortOrder: state.systemSortOrder,
+      serverApiVersion: state.serverApiVersion,
+      savedAt: Date.now()
     });
   };
 
   /* ==========================================================================
-     6. SERVER API (Google Apps Script) — อ่านผลตอบกลับจริงทุกครั้ง
+     6. DATA NORMALIZATION (Supports v4 & Legacy GAS Gracefully)
      ========================================================================== */
-  class ApiError extends Error {
-    constructor(message, { network = false, timeout = false } = {}) {
+  const ensureBootstrapSuperAdmin = (users) => {
+    if (!users.length) return users;
+    const hasSuper = users.some(u => u.role === 'superadmin');
+    if (!hasSuper) {
+      const target = users.find(u => normId(u.id) === normId(CONFIG.BOOTSTRAP_SUPERADMIN_ID));
+      if (target) target.role = 'superadmin';
+    }
+    return users;
+  };
+
+  const normalizeUser = (u) => {
+    if (!u) return null;
+    const id = padStaffId(u.id);
+    if (!id) return null;
+    return {
+      id,
+      name: String(u.name || '').trim() || `รหัส ${id}`,
+      department: String(u.department || '').trim() || 'ไม่ระบุ',
+      role: normalizeRole(u.role),
+      email: String(u.email || '').trim()
+    };
+  };
+
+  const extractLegacyLinkFromTitle = (rawTitle, rawUrl) => {
+    let title = String(rawTitle || '').trim();
+    let url = String(rawUrl || '').trim();
+    const m = title.match(/\s*\((https?:\/\/[^)\s]+)\)/);
+    if (m) {
+      if (!url) url = m[1];
+      title = title.replace(m[0], '').trim();
+    }
+    return { title, url };
+  };
+
+  const normalizeDoc = (raw) => {
+    if (!raw || !raw.id) return null;
+    const id = String(raw.id).trim();
+    const { title, url: legacyUrl } = extractLegacyLinkFromTitle(raw.title, raw.fileUrl);
+
+    let attachments = Array.isArray(raw.attachments) ? raw.attachments.filter(a => a && a.url).map((a, idx) => ({
+      id: String(a.id || `att_${idx}`),
+      name: String(a.name || `ไฟล์แนบ ${idx + 1}`).trim(),
+      url: String(a.url).trim(),
+      driveFileId: String(a.driveFileId || ''),
+      mimeType: String(a.mimeType || ''),
+      size: Number(a.size || 0),
+      kind: a.kind === 'link' ? 'link' : (a.driveFileId || /drive\.google\.com\/file/.test(String(a.url)) ? 'drive' : 'link'),
+      clientRef: a.clientRef ? String(a.clientRef) : ''
+    })) : [];
+
+    if (attachments.length === 0 && legacyUrl) {
+      attachments = [{
+        id: 'att_legacy_0',
+        name: String(raw.fileName || title || 'เอกสารแนบ').trim(),
+        url: legacyUrl,
+        driveFileId: '',
+        mimeType: String(raw.fileMime || ''),
+        size: 0,
+        kind: /drive\.google\.com\/file/.test(legacyUrl) ? 'drive' : 'link'
+      }];
+    }
+
+    const aud = String(raw.targetAudience || '').trim();
+    const isAll = String(raw.targetType || '').toLowerCase() === 'all' ||
+      aud.toLowerCase() === 'all' ||
+      (!raw.targetType && !aud && (!Array.isArray(raw.targetUsers) || raw.targetUsers.length === 0));
+
+    const targetUsers = isAll ? [] : parseIdList(Array.isArray(raw.targetUsers) && raw.targetUsers.length ? raw.targetUsers : aud);
+    const acknowledgedUsers = parseIdList(raw.acknowledgedUsers !== undefined ? raw.acknowledgedUsers : raw.readStatus);
+
+    const acknowledgedDetails = {};
+    if (raw.acknowledgedDetails && typeof raw.acknowledgedDetails === 'object') {
+      Object.keys(raw.acknowledgedDetails).forEach(k => {
+        const cid = canonicalId(k);
+        if (cid) acknowledgedDetails[cid] = String(raw.acknowledgedDetails[k] || '');
+      });
+    }
+
+    return {
+      id,
+      title: title || 'หนังสือเวียน',
+      docType: String(raw.docType || inferDocType(title)).trim(),
+      priority: normalizePriority(raw.priority || raw.urgencyLevel),
+      summary: String(raw.summary || '').trim(),
+      startDate: normalizeDate(raw.startDate),
+      endDate: normalizeDate(raw.endDate),
+      targetType: isAll ? 'all' : 'specific',
+      targetUsers,
+      attachments,
+      acknowledgedUsers,
+      acknowledgedDetails,
+      createdBy: String(raw.createdBy || '').trim(),
+      createdAt: String(raw.createdAt || ''),
+      clientRef: attachments[0] && attachments[0].clientRef ? attachments[0].clientRef : ''
+    };
+  };
+
+  const loadInitialState = () => {
+    cleanLegacyStorage();
+    const cached = readJson(CONFIG.STORAGE_CACHE, null);
+    if (cached && Array.isArray(cached.users) && cached.users.length > 0) {
+      state.users = ensureBootstrapSuperAdmin(cached.users.map(normalizeUser).filter(Boolean));
+    } else {
+      state.users = ensureBootstrapSuperAdmin(DEFAULT_USERS_SEED.map(normalizeUser));
+    }
+
+    if (cached && Array.isArray(cached.documents)) {
+      state.documents = cached.documents.map(normalizeDoc).filter(Boolean);
+    }
+    if (cached && cached.systemSortOrder) {
+      state.systemSortOrder = cached.systemSortOrder;
+    }
+    if (cached && cached.serverApiVersion) {
+      state.serverApiVersion = cached.serverApiVersion;
+    }
+
+    mergePendingAcks();
+
+    const sess = loadSession();
+    if (sess && sess.id) {
+      const matched = state.users.find(u => normId(u.id) === normId(sess.id));
+      state.currentUser = matched || normalizeUser(sess);
+      loadOpenedDocs(state.currentUser.id);
+      const savedMode = sessionStorage.getItem(CONFIG.STORAGE_MODE) || 'inbox';
+      state.activeMode = sanitizeModeForUser(savedMode);
+    }
+  };
+
+  const sanitizeModeForUser = (mode) => {
+    if (!state.currentUser) return 'inbox';
+    if (mode === 'manage-users' && isSuperAdmin()) return 'manage-users';
+    if (mode === 'manage-docs' && canManageDocs()) return 'manage-docs';
+    return 'inbox';
+  };
+
+  /* ==========================================================================
+     7. GOOGLE APPS SCRIPT API & TWO-WAY SYNC
+     ========================================================================== */
+  class GasError extends Error {
+    constructor(message, { network = false } = {}) {
       super(message);
       this.network = network;
-      this.timeout = timeout;
     }
   }
 
-  /**
-   * POST to Apps Script. Uses text/plain to avoid CORS preflight; follows the 302 redirect
-   * and parses the JSON body. Throws ApiError on network/timeout/invalid response.
-   */
-  const apiPost = async (action, body = {}, { timeout = CONFIG.REQUEST_TIMEOUT_MS } = {}) => {
+  const apiPost = async (action, payload = {}, { timeout = CONFIG.REQUEST_TIMEOUT_MS } = {}) => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeout);
     try {
       const res = await fetch(CONFIG.GAS_API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action, actorId: meId(), ...body }),
+        body: JSON.stringify({ action, actorId: meId(), ...payload }),
         redirect: 'follow',
         signal: controller.signal
       });
-      if (!res.ok) throw new ApiError(`เซิร์ฟเวอร์ตอบกลับผิดพลาด (HTTP ${res.status})`, { network: true });
+      if (!res.ok) {
+        throw new GasError(`เซิร์ฟเวอร์ตอบกลับผิดพลาด (HTTP ${res.status})`, { network: true });
+      }
       const text = await res.text();
       try {
         return JSON.parse(text);
       } catch {
-        throw new ApiError('เซิร์ฟเวอร์ตอบกลับในรูปแบบที่ไม่ถูกต้อง (ตรวจสอบการ Deploy Apps Script)', { network: true });
+        throw new GasError('รูปแบบข้อมูลตอบกลับจาก Google Apps Script ไม่ถูกต้อง', { network: true });
       }
     } catch (err) {
-      if (err instanceof ApiError) throw err;
-      if (err && err.name === 'AbortError') throw new ApiError('หมดเวลารอการตอบกลับจากเซิร์ฟเวอร์', { network: true, timeout: true });
-      throw new ApiError('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาตรวจสอบอินเทอร์เน็ต', { network: true });
+      if (err instanceof GasError) throw err;
+      if (err && err.name === 'AbortError') {
+        throw new GasError('การเชื่อมต่อใช้เวลานานเกินกำหนด (Timeout)', { network: true });
+      }
+      throw new GasError('การเชื่อมต่อเครือข่ายหรือ Redirect ขัดข้อง', { network: true });
     } finally {
       clearTimeout(timer);
     }
   };
 
-  const isSuccess = (r) => !!(r && r.status === 'success');
-  const isUnsupportedAction = (r) => !!(r && r.status === 'error' && /ไม่พบ Action/i.test(String(r.message || '')));
-  const NEED_GAS_UPDATE_MSG = 'ฟังก์ชันนี้ต้องใช้ Google Apps Script เวอร์ชันใหม่ กรุณาให้ผู้ดูแลระบบอัปเดตโค้ดตามคู่มือ README';
-
-  /* ==========================================================================
-     7. SERVER TWO-WAY SYNC (Background Fetch, Stale-While-Revalidate)
-     ========================================================================== */
-  const updateSyncIndicator = (status, message) => {
+  const updateSyncUi = (status, customText) => {
     const dot = $('sync-indicator-dot');
     const text = $('sync-status-text');
-    const wrap = $('sync-status');
-    if (!dot || !text) return;
-
+    const loginHint = $('login-sync-hint');
     const pendingCount = getPendingAcks().length;
-    let label = message || '';
 
-    if (status === 'syncing') {
-      dot.className = 'w-3 h-3 rounded-full syncing-dot inline-block';
-      label = 'กำลังซิงค์...';
-    } else if (status === 'success') {
-      dot.className = `w-3 h-3 rounded-full ${pendingCount ? 'bg-amber-500' : 'bg-emerald-500'} inline-block`;
-      label = label || 'พร้อมใช้งาน';
-    } else if (status === 'error') {
-      dot.className = 'w-3 h-3 rounded-full bg-rose-500 inline-block';
-      label = label || 'ออฟไลน์ (ใช้ข้อมูลในเครื่อง)';
-    }
-
-    if (pendingCount) label += ` • รอส่ง ${pendingCount}`;
-    text.textContent = label;
-
-    const lastOk = state.lastSyncOkAt ? `อัปเดตล่าสุด ${formatTime(state.lastSyncOkAt)}` : 'ยังไม่ได้เชื่อมต่อเซิร์ฟเวอร์';
-    if (wrap) wrap.title = `${label} — ${lastOk}`;
-  };
-
-  const normalizeUser = (u) => {
-    if (!u) return null;
-    const id = String(u.id === null || u.id === undefined ? '' : u.id).trim();
-    if (!id) return null;
-    const user = {
-      id,
-      name: String(u.name || '').trim() || `รหัส ${id}`,
-      department: String(u.department || '').trim(),
-      role: String(u.role || 'user').trim().toLowerCase() === 'admin' ? 'admin' : 'user',
-      email: String(u.email || '').trim()
-    };
-    if (u.pin !== undefined && u.pin !== null && String(u.pin).trim() !== '') user.pin = String(u.pin).trim();
-    return user;
-  };
-
-  const extractTitleAndUrl = (rawTitle, rawUrl) => {
-    let title = String(rawTitle || '').trim();
-    let fileUrl = String(rawUrl || '').trim();
-    const linkMatch = title.match(/\s*\((https?:\/\/[^)\s]+)\)/);
-    if (linkMatch) {
-      if (!fileUrl) fileUrl = linkMatch[1];
-      title = title.replace(linkMatch[0], '').trim();
-    }
-    return { title, fileUrl };
-  };
-
-  /** Convert a raw server document (from GAS or gviz) to the client model */
-  const normalizeServerDoc = (d) => {
-    const id = String(d.id === null || d.id === undefined ? '' : d.id).trim();
-    if (!id) return null;
-
-    const { title, fileUrl } = extractTitleAndUrl(d.title, d.fileUrl);
-    const audience = String(d.targetAudience || '').trim();
-    const isAll = d.targetType === 'all' || audience.toLowerCase() === 'all' || (!audience && !(Array.isArray(d.targetUsers) && d.targetUsers.length));
-    const targetUsers = isAll ? [] : parseIdList(Array.isArray(d.targetUsers) && d.targetUsers.length ? d.targetUsers : audience);
-
-    const acknowledgedUsers = parseIdList(d.acknowledgedUsers !== undefined ? d.acknowledgedUsers : d.readStatus);
-    const acknowledgedDetails = {};
-    if (d.acknowledgedDetails && typeof d.acknowledgedDetails === 'object') {
-      Object.keys(d.acknowledgedDetails).forEach(k => {
-        const cid = canonicalId(k);
-        if (cid) acknowledgedDetails[cid] = String(d.acknowledgedDetails[k] || '');
-      });
-    }
-
-    const docType = d.docType || d.category || inferDocType({ title });
-
-    return {
-      id,
-      title: title || 'เอกสารเวียน',
-      docType,
-      fileUrl,
-      fileName: d.fileName || '',
-      fileMime: d.fileMime || '',
-      priority: normalizePriority(d.priority || d.urgencyLevel),
-      startDate: normalizeDate(d.startDate),
-      endDate: normalizeDate(d.endDate),
-      targetType: isAll ? 'all' : 'specific',
-      targetUsers,
-      acknowledgedUsers,
-      acknowledgedDetails,
-      createdBy: String(d.createdBy || '').trim(),
-      createdAt: d.createdAt ? String(d.createdAt) : '',
-      isPendingLocal: false
-    };
-  };
-
-  /** Build a compact signature to skip unnecessary re-renders */
-  const computeSignature = () => JSON.stringify({
-    u: state.users.map(u => [u.id, u.name, u.department, u.role, u.email]),
-    d: state.documents.map(d => [d.id, d.title, d.fileUrl ? 1 : 0, d.priority, d.startDate, d.endDate, d.targetType, d.targetUsers, d.acknowledgedUsers]),
-    s: state.systemSortOrder
-  });
-
-  /**
-   * Apply fresh server data while preserving in-flight local changes
-   */
-  const applyServerData = ({ users, docs, config }) => {
-    const overrides = getRoleOverrides();
-
-    if (Array.isArray(users) && users.length > 0) {
-      const normalized = users.map(normalizeUser).filter(Boolean);
-      if (normalized.length > 0) {
-        state.users = normalized.map(u => {
-          const o = overrides[u.id];
-          if (!o) return u;
-          if (o.role === u.role) {
-            deleteRoleOverride(u.id); // เซิร์ฟเวอร์อัปเดตแล้ว
-            return u;
-          }
-          return { ...u, role: o.role };
-        });
-        if (isCurrentAdmin()) {
-          populateTargetUserFilter();
-        }
+    if (dot && text) {
+      if (status === 'syncing') {
+        dot.className = 'w-2.5 h-2.5 rounded-full sync-dot-busy shrink-0';
+        text.textContent = 'กำลังซิงค์...';
+      } else if (status === 'ok') {
+        dot.className = `w-2.5 h-2.5 rounded-full ${pendingCount ? 'bg-amber-500' : 'bg-emerald-500'} shrink-0`;
+        text.textContent = customText || (pendingCount ? `รอส่ง ${pendingCount} รายการ` : 'ซิงค์ล่าสุดแล้ว');
+      } else {
+        dot.className = 'w-2.5 h-2.5 rounded-full bg-rose-500 shrink-0';
+        text.textContent = customText || 'ออฟไลน์';
       }
     }
 
-    if (config && SORT_OPTIONS.includes(String(config.documentSortOrder || '').trim())) {
-      state.systemSortOrder = String(config.documentSortOrder).trim();
-      localStorage.setItem(CONFIG.STORAGE_KEY_SORT, state.systemSortOrder);
-    }
-
-    if (Array.isArray(docs)) {
-      const deleted = getDeletedDocIds();
-      const previous = new Map(state.documents.map(d => [d.id, d]));
-      const serverDocs = docs.map(normalizeServerDoc).filter(d => d && !deleted[d.id]);
-      const serverIds = new Set(serverDocs.map(d => d.id));
-
-      // Keep previously-known ack times if the server doesn't store them (Apps Script รุ่นเก่า)
-      serverDocs.forEach(doc => {
-        const prev = previous.get(doc.id);
-        if (prev && prev.acknowledgedDetails) {
-          Object.keys(prev.acknowledgedDetails).forEach(uid => {
-            if (!doc.acknowledgedDetails[uid] && doc.acknowledgedUsers.includes(uid)) {
-              doc.acknowledgedDetails[uid] = prev.acknowledgedDetails[uid];
-            }
-          });
-        }
-        if (!doc.fileUrl && prev && prev.fileUrl && !/^(data|blob):/.test(prev.fileUrl)) doc.fileUrl = prev.fileUrl;
-      });
-
-      const pendingLocal = state.documents.filter(d =>
-        d.isPendingLocal &&
-        !serverIds.has(d.id) &&
-        !deleted[d.id] &&
-        Date.now() - toTimestamp(d.createdAt) < CONFIG.PENDING_LOCAL_DOC_TTL_MS
-      );
-
-      state.documents = [...pendingLocal, ...serverDocs];
-      mergePendingAcksIntoDocs();
-
-      // Drop queued acks that the server already has
-      getPendingAcks().forEach(p => {
-        const sd = serverDocs.find(d => d.id === p.docId);
-        if (!sd && serverIds.size > 0 && !state.documents.some(d => d.id === p.docId)) removePendingAck(p.docId, p.userId);
-      });
+    if (loginHint && status === 'ok') {
+      loginHint.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span><span>ซิงค์รายชื่อบุคลากร ${state.users.length} ท่านพร้อมใช้งาน</span>`;
     }
   };
 
-  /** Keep the logged-in session in sync with the personnel list */
-  const syncCurrentUserWithList = (fromServer) => {
-    if (!state.currentUser) return;
-    const match = state.users.find(u => normId(u.id) === normId(state.currentUser.id));
-    if (!match) {
-      if (fromServer && state.users.length > 0) {
-        showToast('บัญชีของท่านไม่อยู่ในรายชื่อบุคลากรแล้ว กรุณาติดต่อผู้ดูแลระบบ', 'error');
-        logout({ silent: true });
-      }
-      return;
-    }
-    const before = JSON.stringify(sessionSafeUser(state.currentUser));
-    const roleChanged = state.currentUser.role !== match.role;
-    state.currentUser = sessionSafeUser(match);
-    if (JSON.stringify(state.currentUser) !== before) {
-      updateStoredSession();
-      if (roleChanged) {
-        showToast(`สิทธิ์ของท่านถูกเปลี่ยนเป็น ${match.role === 'admin' ? 'ผู้ดูแลระบบ' : 'บุคลากรทั่วไป'}`, 'info');
-      }
-      renderAppView();
-    }
-  };
-
-  const fetchFromGas = async () => {
-    try {
-      const result = await apiPost('getAppData');
-      if (isSuccess(result) && result.data) {
-        if (result.data.capabilities && result.data.capabilities.login) state.serverSupportsLogin = true;
-        applyServerData({ users: result.data.users, docs: result.data.docs, config: result.data.config });
-        return true;
-      }
-      console.warn('getAppData error:', result && result.message);
-    } catch (err) {
-      console.warn('GAS sync failed:', err.message);
-    }
-    return false;
-  };
-
-  /** Read gviz cell: prefer formatted text for IDs, raw value for dates */
-  const gvizText = (cell) => {
-    if (!cell) return '';
-    const v = cell.f !== undefined && cell.f !== null ? cell.f : cell.v;
-    return v === null || v === undefined ? '' : String(v).trim();
-  };
-  const gvizDate = (cell) => (cell ? normalizeDate(cell.v !== null && cell.v !== undefined ? cell.v : cell.f) : '');
-  const isHeaderRow = (cell) => /^(id|doc.?id|รหัส.*|staff.?id)$/i.test(gvizText(cell));
-
-  const parseGviz = async (res) => {
-    const text = await res.text();
-    return JSON.parse(text.substring(text.indexOf('{'), text.lastIndexOf('}') + 1));
-  };
-
-  /** Fallback (read-only): Google Sheet public visualization API */
-  const fetchFromGviz = async () => {
-    try {
-      const base = `https://docs.google.com/spreadsheets/d/${CONFIG.SHEET_MASTER_ID}/gviz/tq?tqx=out:json&sheet=`;
-      const [uRes, dRes] = await Promise.all([fetch(base + 'Users'), fetch(base + 'Documents')]);
-      if (!uRes.ok && !dRes.ok) return false;
-
-      let users = null;
-      if (uRes.ok) {
-        const parsed = await parseGviz(uRes);
-        const rows = (parsed && parsed.table && parsed.table.rows) || [];
-        users = rows
-          .filter(r => r.c && r.c[0] && gvizText(r.c[0]) && !isHeaderRow(r.c[0]))
-          .map(r => ({
-            id: gvizText(r.c[0]),
-            pin: gvizText(r.c[1]) || gvizText(r.c[0]),
-            name: gvizText(r.c[2]),
-            department: gvizText(r.c[3]),
-            role: gvizText(r.c[4]),
-            email: gvizText(r.c[5])
-          }));
-        // apply users first so doc IDs canonicalize correctly
-        applyServerData({ users });
-      }
-
-      let docs = null;
-      if (dRes.ok) {
-        const parsed = await parseGviz(dRes);
-        const rows = (parsed && parsed.table && parsed.table.rows) || [];
-        docs = rows
-          .filter(r => r.c && r.c[0] && gvizText(r.c[0]) && !isHeaderRow(r.c[0]))
-          .map(r => {
-            const c = r.c;
-            let details = {};
-            try { details = c[9] && c[9].v ? JSON.parse(String(c[9].v)) : {}; } catch { details = {}; }
-            return {
-              id: gvizText(c[0]),
-              createdAt: c[1] ? String(c[1].f || c[1].v || '') : '',
-              title: gvizText(c[2]),
-              priority: gvizText(c[4]) || gvizText(c[3]),
-              startDate: gvizDate(c[5]),
-              endDate: gvizDate(c[6]),
-              targetAudience: gvizText(c[7]) || 'All',
-              acknowledgedUsers: gvizText(c[8]),
-              acknowledgedDetails: details
-            };
-          });
-        applyServerData({ docs });
-      }
-      return users !== null || docs !== null;
-    } catch (err) {
-      console.warn('GViz fallback read failed:', err.message);
-      return false;
-    }
-  };
-
-  /** Retry sending any queued acknowledgements */
   const flushPendingAcks = async () => {
-    const pending = getPendingAcks();
-    for (const p of pending) {
+    const queue = getPendingAcks();
+    for (const item of queue) {
       try {
-        const r = await apiPost('acknowledge', { docId: p.docId, userId: p.userId, ackAt: p.ackAt, actorId: p.userId });
-        if (isSuccess(r) || (r && r.status === 'error' && /ไม่พบรหัสเอกสาร/.test(String(r.message || '')))) {
-          removePendingAck(p.docId, p.userId);
+        const res = await apiPost('acknowledge', {
+          docId: item.docId,
+          userId: item.userId,
+          ackAt: item.ackAt,
+          actorId: item.userId
+        });
+        if ((res && res.status === 'success') || (res && /ไม่พบรหัสเอกสาร/.test(String(res.message || '')))) {
+          clearPendingAck(item.docId, item.userId);
         }
       } catch {
-        break; // ยังออฟไลน์ — ลองใหม่รอบถัดไป
+        break;
       }
     }
   };
 
-  /**
-   * Sync Master Data from Google Apps Script in Background
-   */
   const syncWithServer = ({ force = false } = {}) => {
     if (state.isSyncing) return state.syncPromise;
-    if (!force && Date.now() - state.lastSyncAt < CONFIG.MIN_SYNC_GAP_MS) return Promise.resolve(false);
+    if (!force && Date.now() - state.lastSyncAt < CONFIG.MIN_SYNC_GAP_MS) {
+      return Promise.resolve(true);
+    }
 
     state.isSyncing = true;
     state.lastSyncAt = Date.now();
-    updateSyncIndicator('syncing');
+    updateSyncUi('syncing');
 
     state.syncPromise = (async () => {
       let ok = false;
-      let label = '';
       try {
         if (navigator.onLine !== false) {
-          // 1. ดึงข้อมูลบุคลากรจาก Supabase แบบ Realtime
-          if (supa) {
-            try {
-              const { data: supaUsers, error: supaErr } = await supa.from('users').select('*').order('id');
-              if (!supaErr && Array.isArray(supaUsers) && supaUsers.length > 0) {
-                state.users = supaUsers.map(normalizeUser);
-                if (isCurrentAdmin()) populateTargetUserFilter();
-              }
-            } catch (supaFetchErr) {
-              console.warn('Supabase users fetch warning:', supaFetchErr);
-            }
-          }
-
-          // 2. ดึงข้อมูลเอกสารเวียนจาก Supabase แบบ Realtime
-          if (supa) {
-            try {
-              const { data: supaDocs, error: supaDocErr } = await supa
-                .from('documents')
-                .select('*')
-                .order('created_at', { ascending: false });
-
-              if (!supaDocErr && Array.isArray(supaDocs) && supaDocs.length > 0) {
-                const mappedDocs = supaDocs.map(d => ({
-                  id: String(d.id),
-                  title: String(d.title || ''),
-                  docType: d.doc_type || 'หนังสือเวียน',
-                  priority: d.priority || 'ปกติ',
-                  startDate: d.start_date ? String(d.start_date) : '',
-                  endDate: d.end_date ? String(d.end_date) : '',
-                  targetType: d.target_type || 'all',
-                  targetUsers: Array.isArray(d.target_users) ? d.target_users.map(String) : [],
-                  fileUrl: d.file_url || '',
-                  fileName: d.file_name || '',
-                  fileMime: d.file_mime || 'application/pdf',
-                  acknowledgedUsers: Array.isArray(d.acknowledged_users) ? d.acknowledged_users.map(String) : [],
-                  acknowledgedDetails: (d.acknowledged_details && typeof d.acknowledged_details === 'object') ? d.acknowledged_details : {},
-                  createdBy: String(d.created_by || ''),
-                  createdAt: d.created_at || '',
-                  isPendingLocal: false
-                }));
-
-                const deleted = getDeletedDocIds();
-                const serverIds = new Set(mappedDocs.map(d => d.id));
-                const pendingLocal = state.documents.filter(d =>
-                  d.isPendingLocal &&
-                  !serverIds.has(d.id) &&
-                  !deleted[d.id] &&
-                  Date.now() - toTimestamp(d.createdAt) < CONFIG.PENDING_LOCAL_DOC_TTL_MS
-                );
-
-                state.documents = [...pendingLocal, ...mappedDocs];
-                mergePendingAcksIntoDocs();
-                ok = true;
-                label = 'เชื่อมต่อ Supabase สำเร็จ';
-              }
-            } catch (supaDocEx) {
-              console.warn('Supabase docs fetch warning:', supaDocEx);
-            }
-          }
-
           await flushPendingAcks();
-          if (!ok) {
-            ok = await fetchFromGas();
-            label = 'เชื่อมต่อคลาวด์แล้ว';
-            if (!ok) {
-              ok = await fetchFromGviz();
-              label = 'อ่านข้อมูลสำรองจาก Sheet';
+          const res = await apiPost('getAppData');
+          if (res && res.status === 'success' && res.data) {
+            state.serverApiVersion = Number(res.version || 3);
+
+            if (Array.isArray(res.data.users) && res.data.users.length > 0) {
+              state.users = ensureBootstrapSuperAdmin(res.data.users.map(normalizeUser).filter(Boolean));
             }
+
+            if (Array.isArray(res.data.docs)) {
+              const prevAckMap = new Map(state.documents.map(d => [d.id, d.acknowledgedDetails || {}]));
+              state.documents = res.data.docs.map(normalizeDoc).filter(Boolean).map(doc => {
+                // รักษาเวลาที่รับทราบไว้หากสคริปต์หลังบ้านยังเป็นเวอร์ชันเก่าที่ไม่ได้บันทึกเวลา
+                const prevDetails = prevAckMap.get(doc.id);
+                if (prevDetails) {
+                  Object.keys(prevDetails).forEach(uid => {
+                    if (!doc.acknowledgedDetails[uid] && doc.acknowledgedUsers.some(x => normId(x) === normId(uid))) {
+                      doc.acknowledgedDetails[uid] = prevDetails[uid];
+                    }
+                  });
+                }
+                return doc;
+              });
+              mergePendingAcks();
+            }
+
+            if (res.data.config && res.data.config.documentSortOrder) {
+              state.systemSortOrder = res.data.config.documentSortOrder;
+            }
+            ok = true;
           }
         }
+      } catch (err) {
+        console.warn('Sync warning:', err.message);
       } finally {
         state.isSyncing = false;
       }
 
       if (ok) {
         state.lastSyncOkAt = Date.now();
-        syncCurrentUserWithList(true);
-        saveToLocalCache();
-        const sig = computeSignature();
-        if (sig !== state.dataSignature) {
-          state.dataSignature = sig;
-          renderCurrentTab();
-          refreshOpenModalsAfterSync();
-        }
-        updateSyncIndicator('success', label);
+        reconcileCurrentUser();
+        saveCache();
+        renderActiveWorkspace();
+        refreshOpenTrackingModals();
+        updateSyncUi('ok');
       } else {
-        updateSyncIndicator('error', navigator.onLine === false ? 'ไม่มีอินเทอร์เน็ต' : 'เชื่อมต่อไม่ได้ (ใช้ข้อมูลในเครื่อง)');
+        updateSyncUi('error', navigator.onLine === false ? 'ไม่มีอินเทอร์เน็ต' : 'ใช้ข้อมูลในเครื่อง');
       }
       return ok;
     })();
@@ -1222,2075 +880,2107 @@
     return state.syncPromise;
   };
 
-  /** If a document open in a modal was deleted/changed by someone else, react gracefully */
-  const refreshOpenModalsAfterSync = () => {
-    const isOpen = (id) => state.modalStack.some(m => m.id === id);
-    if (isOpen('modal-doc-viewer') && state.viewingDocId && !state.documents.some(d => d.id === state.viewingDocId)) {
-      closeModal('modal-doc-viewer', { force: true });
-      showToast('เอกสารที่ท่านเปิดอยู่ถูกลบออกจากระบบโดยผู้ดูแลระบบแล้ว', 'warning');
-    }
-    if (isOpen('modal-tracking') && state.trackingDocId) {
-      if (state.documents.some(d => d.id === state.trackingDocId)) {
-        renderTrackingModal(state.trackingDocId, { keepTab: true });
-      } else {
-        closeModal('modal-tracking', { force: true });
+  const reconcileCurrentUser = () => {
+    if (!state.currentUser) return;
+    const found = state.users.find(u => normId(u.id) === normId(state.currentUser.id));
+    if (!found) {
+      if (state.users.length > 0) {
+        showToast('ไม่พบรหัสพนักงานของท่านในระบบปัจจุบัน กรุณาเข้าสู่ระบบใหม่', 'warning');
+        logout({ silent: true });
       }
+      return;
+    }
+    const roleChanged = found.role !== state.currentUser.role;
+    state.currentUser = { ...found };
+    saveSession(found, isRememberedSession());
+    if (roleChanged) {
+      state.activeMode = sanitizeModeForUser(state.activeMode);
+      renderShell();
+      showToast(`ระดับสิทธิ์ของท่านอัปเดตเป็น ${ROLE_LABELS[found.role]}`, 'info');
+    } else {
+      updateHeaderProfile();
     }
   };
 
   /* ==========================================================================
-     8. AUTHENTICATION & SESSION MANAGEMENT
+     8. DOCUMENT STATUS & TRACKING CALCULATIONS
      ========================================================================== */
-  const setLoginLoading = (loading) => {
+  const isAssignedTo = (doc, userId) => {
+    if (!doc || !userId) return false;
+    if (doc.targetType === 'all') return true;
+    const k = normId(userId);
+    return Array.isArray(doc.targetUsers) && doc.targetUsers.some(id => normId(id) === k);
+  };
+
+  const isReadBy = (doc, userId) => {
+    if (!doc || !userId) return false;
+    const k = normId(userId);
+    return Array.isArray(doc.acknowledgedUsers) && doc.acknowledgedUsers.some(id => normId(id) === k);
+  };
+
+  const getReadTimestamp = (doc, userId) => {
+    if (!doc || !doc.acknowledgedDetails || !userId) return '';
+    if (doc.acknowledgedDetails[userId]) return doc.acknowledgedDetails[userId];
+    const k = normId(userId);
+    const matchKey = Object.keys(doc.acknowledgedDetails).find(key => normId(key) === k);
+    return matchKey ? doc.acknowledgedDetails[matchKey] : '';
+  };
+
+  const getDocStats = (doc) => {
+    const knownUsers = state.users;
+    const targetList = doc.targetType === 'all'
+      ? knownUsers.map(u => u.id)
+      : doc.targetUsers.filter(id => knownUsers.length === 0 || knownUsers.some(u => normId(u.id) === normId(id)));
+
+    const readIds = targetList.filter(id => isReadBy(doc, id));
+    const unreadIds = targetList.filter(id => !isReadBy(doc, id));
+    const total = targetList.length;
+    const readCount = readIds.length;
+    const unreadCount = unreadIds.length;
+    const percent = total > 0 ? Math.round((readCount / total) * 100) : 0;
+
+    return {
+      targetList,
+      readIds,
+      unreadIds,
+      total,
+      readCount,
+      unreadCount,
+      percent,
+      isComplete: total > 0 && unreadCount === 0
+    };
+  };
+
+  /**
+   * Compute glow & badge for Personal Inbox (perspective = 'personal')
+   * OR Admin Management (perspective = 'admin')
+   */
+  const computeCardVisualState = (doc, perspective = 'personal') => {
+    const stats = getDocStats(doc);
+    const done = perspective === 'admin' ? stats.isComplete : isReadBy(doc, meId());
+
+    if (done) {
+      return {
+        glowClass: 'glow-green',
+        stateKey: 'complete',
+        badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+        badgeText: perspective === 'admin' ? 'อ่านครบ 100%' : 'อ่านแล้ว',
+        stats
+      };
+    }
+
+    const days = daysUntil(doc.endDate);
+    if (days === null) {
+      return {
+        glowClass: 'glow-none',
+        stateKey: 'normal',
+        badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
+        badgeText: perspective === 'admin' ? `ค้างอ่าน ${stats.unreadCount} คน` : 'รออ่าน',
+        stats
+      };
+    }
+
+    if (days < 0) {
+      return {
+        glowClass: 'glow-red',
+        stateKey: 'overdue',
+        badgeClass: 'bg-rose-50 text-rose-800 border-rose-200',
+        badgeText: `เกินกำหนด ${Math.abs(days)} วัน`,
+        stats
+      };
+    }
+
+    if (days <= CONFIG.NEAR_DEADLINE_DAYS) {
+      return {
+        glowClass: 'glow-yellow',
+        stateKey: 'due-soon',
+        badgeClass: 'bg-amber-50 text-amber-900 border-amber-200',
+        badgeText: days === 0 ? 'ครบกำหนดวันนี้' : `เหลืออีก ${days} วัน`,
+        stats
+      };
+    }
+
+    return {
+      glowClass: 'glow-none',
+      stateKey: 'normal',
+      badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
+      badgeText: `เหลือ ${days} วัน`,
+      stats
+    };
+  };
+
+  const sortDocumentsList = (list, mode = 'system') => {
+    const rule = mode === 'system' ? (state.systemSortOrder || 'date-desc') : mode;
+    const docDateVal = (d) => (d.startDate ? ymdToDate(d.startDate).getTime() : 0) || toTimestamp(d.createdAt);
+
+    return list.slice().sort((a, b) => {
+      if (rule === 'priority') {
+        const pDiff = (PRIORITY_RANK[b.priority] || 1) - (PRIORITY_RANK[a.priority] || 1);
+        if (pDiff !== 0) return pDiff;
+        return docDateVal(b) - docDateVal(a);
+      }
+      if (rule === 'deadline') {
+        const da = daysUntil(a.endDate);
+        const db = daysUntil(b.endDate);
+        if (da === null && db === null) return docDateVal(b) - docDateVal(a);
+        if (da === null) return 1;
+        if (db === null) return -1;
+        return da - db || docDateVal(b) - docDateVal(a);
+      }
+      if (rule === 'date-asc') {
+        return docDateVal(a) - docDateVal(b) || toTimestamp(a.createdAt) - toTimestamp(b.createdAt);
+      }
+      return docDateVal(b) - docDateVal(a) || toTimestamp(b.createdAt) - toTimestamp(a.createdAt);
+    });
+  };
+
+  /* ==========================================================================
+     9. AUTHENTICATION (Staff ID Only)
+     ========================================================================== */
+  const handleLoginSubmit = async (e) => {
+    e.preventDefault();
+    const input = $('login-id');
+    const rawId = input ? input.value.trim() : '';
+    const remember = $('login-remember') ? $('login-remember').checked : true;
+
+    if (!rawId) {
+      showToast('กรุณากรอกรหัสพนักงานของท่าน', 'warning');
+      if (input) input.focus();
+      return;
+    }
+
     const btn = $('login-submit-btn');
-    const text = $('login-submit-text');
-    const icon = $('login-submit-icon');
-    if (!btn) return;
-    btn.disabled = loading;
-    btn.classList.toggle('opacity-75', loading);
-    btn.classList.toggle('cursor-wait', loading);
-    if (text) text.textContent = loading ? 'กำลังตรวจสอบ...' : 'เข้าสู่ระบบ';
-    if (icon) icon.className = loading ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-arrow-right';
-  };
+    const btnText = $('login-submit-text');
+    if (btn) btn.disabled = true;
+    if (btnText) btnText.textContent = 'กำลังตรวจสอบ...';
 
-  const registerLoginFailure = (message) => {
-    state.loginFailures += 1;
-    if (state.loginFailures >= CONFIG.LOGIN_MAX_ATTEMPTS) {
-      state.loginLockedUntil = Date.now() + CONFIG.LOGIN_LOCK_MS;
-      state.loginFailures = 0;
-      showToast(`กรอกผิดหลายครั้ง กรุณารอ ${CONFIG.LOGIN_LOCK_MS / 1000} วินาทีแล้วลองใหม่`, 'error');
-      return;
-    }
-    showToast(message || 'รหัสพนักงานหรือ PIN ไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง', 'error');
-    const pinInput = $('login-pin');
-    if (pinInput) { pinInput.value = ''; pinInput.focus(); }
-  };
-
-  const completeLogin = (user, remember) => {
-    state.loginFailures = 0;
-    state.currentUser = sessionSafeUser(user);
-    saveSession(user, remember);
-    loadUserReadDocs(user.id);
-    state.docSubTab = 'pending';
-    state.activeTab = 'docs';
-    state.dataSignature = '';
-
-    showToast(`ยินดีต้อนรับ ${user.name} (${user.role === 'admin' ? 'ผู้ดูแลระบบ' : 'บุคลากร'})`, 'success');
-    renderAppView();
-    syncWithServer({ force: true });
-  };
-
-  const login = async (staffId, pin, remember) => {
-    const trimmedId = String(staffId || '').trim();
-    const trimmedPin = String(pin || '').trim();
-
-    if (!trimmedId || !trimmedPin) {
-      showToast('กรุณากรอกรหัสพนักงานและ PIN ให้ครบถ้วน', 'warning');
-      return;
-    }
-
-    if (Date.now() < state.loginLockedUntil) {
-      const wait = Math.ceil((state.loginLockedUntil - Date.now()) / 1000);
-      showToast(`กรุณารออีก ${wait} วินาทีแล้วลองใหม่`, 'warning');
-      return;
-    }
-
-    setLoginLoading(true);
     try {
-      // 1) ตรวจสอบผ่าน Supabase ก่อน (ความเร็วสูงระดับมิลลิวินาที)
-      if (supa && navigator.onLine !== false) {
-        try {
-          const { data: supaUser, error: supaErr } = await supa
-            .from('users')
-            .select('*')
-            .eq('id', trimmedId)
-            .maybeSingle();
-
-          if (!supaErr && supaUser) {
-            const userPin = String(supaUser.pin || '').trim();
-            const pinOk = userPin === trimmedPin ||
-              (/^\d+$/.test(userPin) && /^\d+$/.test(trimmedPin) && Number(userPin) === Number(trimmedPin));
-
-            if (pinOk) {
-              const user = normalizeUser(supaUser);
-              const idx = state.users.findIndex(u => normId(u.id) === normId(user.id));
-              if (idx >= 0) state.users[idx] = { ...state.users[idx], ...user };
-              else state.users.push(user);
-              saveToLocalCache();
-              completeLogin(user, remember);
-              return;
-            } else {
-              registerLoginFailure('รหัส PIN ไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง');
-              return;
-            }
-          } else if (!supaErr && !supaUser) {
-            registerLoginFailure('ไม่พบรหัสพนักงานนี้ในระบบ');
-            return;
-          }
-        } catch (supaEx) {
-          console.warn('Supabase login check failed, falling back:', supaEx);
-        }
-      }
-
-      // 2) ตรวจสอบกับเซิร์ฟเวอร์ (Apps Script เวอร์ชันใหม่)
-      let result = null;
-      try {
-        result = await apiPost('login', { staffId: trimmedId, pin: trimmedPin }, { timeout: CONFIG.LOGIN_TIMEOUT_MS });
-      } catch {
-        result = null; // ออฟไลน์ → ใช้การตรวจสอบในเครื่อง
-      }
-
-      if (isSuccess(result) && result.user) {
-        state.serverSupportsLogin = true;
-        const user = normalizeUser(result.user);
-        const idx = state.users.findIndex(u => normId(u.id) === normId(user.id));
-        if (idx >= 0) state.users[idx] = { ...state.users[idx], ...user };
-        else state.users.push(user);
-        saveToLocalCache();
-        completeLogin(user, remember);
-        return;
-      }
-
-      if (result && result.status === 'error' && !isUnsupportedAction(result)) {
-        state.serverSupportsLogin = true;
-        registerLoginFailure(result.message);
-        return;
-      }
-
-      // 3) Apps Script รุ่นเก่า / ออฟไลน์ → ตรวจสอบจากรายชื่อในเครื่อง
-      if (isUnsupportedAction(result)) state.serverSupportsLogin = false;
       if (!state.lastSyncOkAt && navigator.onLine !== false) {
         await syncWithServer({ force: true });
       }
 
-      const key = normId(trimmedId);
-      const found = state.users.find(u => normId(u.id) === key);
+      const found = state.users.find(u => normId(u.id) === normId(rawId));
       if (!found) {
-        registerLoginFailure();
+        // ลองซิงค์ซ้ำอีก 1 ครั้งเผื่อเพิ่งถูกเพิ่มชื่อใน Google Sheet
+        if (navigator.onLine !== false) {
+          await syncWithServer({ force: true });
+        }
+        const retryFound = state.users.find(u => normId(u.id) === normId(rawId));
+        if (!retryFound) {
+          showToast(`ไม่พบรหัสพนักงาน "${rawId}" ในฐานข้อมูลหน่วยงาน`, 'error');
+          if (input) input.focus();
+          return;
+        }
+        completeUserLogin(retryFound, remember);
         return;
       }
-      if (!found.pin) {
-        showToast('ไม่สามารถตรวจสอบ PIN ได้ขณะออฟไลน์ กรุณาเชื่อมต่ออินเทอร์เน็ตแล้วลองใหม่', 'error');
-        return;
-      }
-      const pinOk = found.pin === trimmedPin || (/^\d+$/.test(found.pin) && /^\d+$/.test(trimmedPin) && found.pin.length < trimmedPin.length && Number(found.pin) === Number(trimmedPin));
-      if (!pinOk) {
-        registerLoginFailure();
-        return;
-      }
-      completeLogin(found, remember);
+
+      completeUserLogin(found, remember);
     } finally {
-      setLoginLoading(false);
+      if (btn) btn.disabled = false;
+      if (btnText) btnText.textContent = 'เข้าสู่ระบบ';
     }
+  };
+
+  const completeUserLogin = (user, remember) => {
+    state.currentUser = { ...user };
+    saveSession(user, remember);
+    loadOpenedDocs(user.id);
+    state.activeMode = 'inbox';
+    state.inboxTab = 'unread';
+    sessionStorage.setItem(CONFIG.STORAGE_MODE, 'inbox');
+
+    renderShell();
+    showToast(`สวัสดีคุณ ${user.name}`, 'success', 3200);
+    syncWithServer({ force: true });
   };
 
   const logout = ({ silent = false } = {}) => {
-    [...state.modalStack].reverse().forEach(m => closeModal(m.id, { force: true }));
+    ['dialog-viewer', 'dialog-doc-form', 'dialog-doc-tracking', 'dialog-person-tracking', 'dialog-user-form', 'dialog-confirm']
+      .forEach(id => closeDialog(id, { force: true }));
+
     state.currentUser = null;
-    state.readDocIds = new Set();
-    state.activeTab = 'docs';
-    state.docSubTab = 'pending';
-    clearSession();
-    ['doc-search-input', 'user-search-input'].forEach(id => { const el = $(id); if (el) el.value = ''; });
-    ['doc-status-filter', 'doc-priority-filter', 'user-role-filter', 'user-dept-filter'].forEach(id => { const el = $(id); if (el) el.value = 'all'; });
+    state.openedDocIds = new Set();
+    state.activeMode = 'inbox';
+    saveSession(null);
+    sessionStorage.removeItem(CONFIG.STORAGE_MODE);
     document.title = APP_TITLE;
-    if (!silent) showToast('ออกจากระบบเรียบร้อยแล้ว', 'info');
-    renderAppView();
+
+    if (!silent) showToast('ออกจากระบบเรียบร้อยแล้ว', 'info', 2800);
+    renderShell();
   };
 
   /* ==========================================================================
-     9. VIEW ROUTER & NAVIGATION (SPA - ZERO LOCATION.RELOAD)
+     10. SHELL & WORKSPACE MODE SWITCHER
      ========================================================================== */
-  const renderAppView = () => {
-    const loginSection = $('login-section');
-    const mainSection = $('main-section');
+  const updateHeaderProfile = () => {
+    if (!state.currentUser) return;
+    const u = state.currentUser;
+    $('header-user-name').textContent = u.name;
+    $('header-user-meta').textContent = `${ROLE_LABELS[u.role]} • ${u.id}`;
+    const cleanFirstChar = u.name.replace(/^(นาย|นางสาว|นาง|น\.ส\.|ดร\.|นพ\.|พญ\.)\s*/, '').charAt(0) || 'บ';
+    $('header-avatar-initial').textContent = cleanFirstChar;
+
+    // Show upgrade banner only to Super Admin when backend GAS is still < v4
+    const banner = $('gas-upgrade-banner');
+    if (banner) {
+      const outdated = state.serverApiVersion !== null && state.serverApiVersion < 4 && isSuperAdmin();
+      banner.classList.toggle('hidden', !outdated);
+    }
+  };
+
+  const renderShell = () => {
+    const loginSec = $('login-section');
+    const mainSec = $('main-section');
 
     if (!state.currentUser) {
-      loginSection.classList.remove('hidden');
-      mainSection.classList.add('hidden');
+      loginSec.classList.remove('hidden');
+      mainSec.classList.add('hidden');
       const form = $('login-form');
       if (form) form.reset();
-      const remember = $('login-remember');
-      if (remember) remember.checked = true;
-      setTimeout(() => { const id = $('login-id'); if (id) id.focus(); }, 50);
+      const rem = $('login-remember');
+      if (rem) rem.checked = true;
+      setTimeout(() => { const el = $('login-id'); if (el) el.focus(); }, 40);
       return;
     }
 
-    loginSection.classList.add('hidden');
-    mainSection.classList.remove('hidden');
+    loginSec.classList.add('hidden');
+    mainSec.classList.remove('hidden');
+    updateHeaderProfile();
 
-    const isAdmin = isCurrentAdmin();
-    const user = state.currentUser;
+    const showSwitcher = canManageDocs();
+    const superOnly = isSuperAdmin();
 
-    $('header-user-name').textContent = user.name;
-    $('header-user-dept').textContent = `${user.department || 'ไม่ระบุแผนก'} (รหัส ${user.id})`;
-    $('header-avatar-initial').textContent = (user.name.replace(/^(นาย|นางสาว|นาง|น\.ส\.|ดร\.)\s*/, '').charAt(0)) || 'U';
+    $('workspace-switcher-desktop').classList.toggle('hidden', !showSwitcher);
+    $('workspace-switcher-desktop').classList.toggle('lg:flex', showSwitcher);
+    $('workspace-switcher-mobile').classList.toggle('hidden', !showSwitcher);
 
-    const roleBadge = $('user-role-badge');
-    if (isAdmin) {
-      roleBadge.textContent = 'Admin (ผู้ดูแลระบบ)';
-      roleBadge.className = 'hidden sm:inline-flex items-center px-3 py-1 rounded-full text-sm font-bold bg-purple-100 text-purple-800 border border-purple-300';
-      $('tab-btn-users').classList.remove('hidden');
-      $('admin-create-doc-container').classList.remove('hidden');
-    } else {
-      roleBadge.textContent = 'User (บุคลากร)';
-      roleBadge.className = 'hidden sm:inline-flex items-center px-3 py-1 rounded-full text-sm font-bold bg-blue-100 text-hqd-800 border border-hqd-300';
-      $('tab-btn-users').classList.add('hidden');
-      $('admin-create-doc-container').classList.add('hidden');
-      if (state.activeTab === 'users') state.activeTab = 'docs';
-    }
+    document.querySelectorAll('[data-superadmin-only]').forEach(btn => {
+      btn.classList.toggle('hidden', !superOnly);
+    });
 
-    const adminTargetGroup = $('admin-target-filter-group');
-    if (adminTargetGroup) {
-      adminTargetGroup.classList.toggle('hidden', !isAdmin);
-    }
-    if (isAdmin) {
-      populateTargetUserFilter();
-    }
-
-    const legendGreen = $('legend-green-text');
-    if (legendGreen) legendGreen.textContent = isAdmin ? 'รับทราบครบทุกคน' : 'ท่านรับทราบแล้ว';
-    const statusGreenOpt = document.querySelector('#doc-status-filter option[value="glow-green"]');
-    if (statusGreenOpt) statusGreenOpt.textContent = isAdmin ? '🟢 รับทราบครบทุกคน' : '🟢 ท่านรับทราบแล้ว';
-
-    switchTab(state.activeTab);
+    switchWorkspaceMode(sanitizeModeForUser(state.activeMode));
   };
 
-  const switchTab = (tabName) => {
-    if (tabName === 'users' && !isCurrentAdmin()) tabName = 'docs';
-    state.activeTab = tabName;
-    const tabDocsBtn = $('tab-btn-docs');
-    const tabUsersBtn = $('tab-btn-users');
+  const switchWorkspaceMode = (mode) => {
+    const targetMode = sanitizeModeForUser(mode);
+    state.activeMode = targetMode;
+    sessionStorage.setItem(CONFIG.STORAGE_MODE, targetMode);
 
-    tabDocsBtn.classList.toggle('active', tabName === 'docs');
-    tabUsersBtn.classList.toggle('active', tabName === 'users');
-    tabDocsBtn.setAttribute('aria-selected', String(tabName === 'docs'));
-    tabUsersBtn.setAttribute('aria-selected', String(tabName === 'users'));
-    $('tab-content-docs').classList.toggle('hidden', tabName !== 'docs');
-    $('tab-content-users').classList.toggle('hidden', tabName !== 'users');
+    document.querySelectorAll('[data-mode]').forEach(btn => {
+      const active = btn.getAttribute('data-mode') === targetMode;
+      btn.setAttribute('aria-pressed', String(active));
+    });
 
-    renderCurrentTab();
+    const modeLabels = {
+      'inbox': 'โหมดผู้รับหนังสือ',
+      'manage-docs': 'โหมดจัดการหนังสือเวียน',
+      'manage-users': 'โหมดตั้งค่าผู้ใช้งาน (Super Admin)'
+    };
+    const pill = $('header-mode-pill');
+    if (pill) {
+      pill.textContent = modeLabels[targetMode] || 'โหมดผู้รับหนังสือ';
+      pill.className = targetMode === 'inbox'
+        ? 'hidden md:inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-semibold bg-slate-100 text-slate-600'
+        : targetMode === 'manage-docs'
+          ? 'hidden md:inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-semibold bg-brand-50 text-brand-700 border border-brand-200'
+          : 'hidden md:inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-semibold bg-amber-100 text-amber-900 border border-amber-300';
+    }
+
+    $('view-inbox').classList.toggle('hidden', targetMode !== 'inbox');
+    $('view-manage-docs').classList.toggle('hidden', targetMode !== 'manage-docs');
+    $('view-manage-users').classList.toggle('hidden', targetMode !== 'manage-users');
+
+    renderActiveWorkspace();
   };
 
-  const renderCurrentTab = () => {
+  const updateUnreadGlobalBadges = () => {
     if (!state.currentUser) return;
-    // นับเอกสารค้างเสมอ เพื่ออัปเดต badge/title แม้อยู่หน้าบุคลากร
-    if (state.activeTab === 'users') {
-      renderPersonnelManagement();
-      updatePendingBadges();
-    } else {
-      renderDocuments();
-    }
+    const myDocs = state.documents.filter(d => isAssignedTo(d, meId()));
+    const unreadCount = myDocs.filter(d => !isReadBy(d, meId())).length;
+
+    document.querySelectorAll('[data-badge="my-unread"]').forEach(el => {
+      el.textContent = String(unreadCount);
+      el.classList.toggle('hidden', unreadCount === 0);
+    });
+
+    document.title = unreadCount > 0 ? `(${unreadCount}) ${APP_TITLE}` : APP_TITLE;
   };
 
-  const switchDocSubTab = (subTabName) => {
-    state.docSubTab = subTabName;
-    renderDocuments();
+  const renderActiveWorkspace = () => {
+    if (!state.currentUser) return;
+    updateUnreadGlobalBadges();
+    updateHeaderProfile();
+
+    if (state.activeMode === 'manage-docs') {
+      renderManageDocsWorkspace();
+    } else if (state.activeMode === 'manage-users') {
+      renderManageUsersWorkspace();
+    } else {
+      renderPersonalInbox();
+    }
   };
 
   /* ==========================================================================
-     10. RENDER: DOCUMENTS CIRCULATION TAB (With Status Glow Effects & Separation)
+     11. WORKSPACE 1: PERSONAL INBOX & RECIPIENT DASHBOARD
      ========================================================================== */
-  const getDocBuckets = () => {
+  const getPriorityBadgeHtml = (priority) => {
+    if (priority === 'ด่วนที่สุด') {
+      return '<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200"><i class="fa-solid fa-bolt text-[11px]" aria-hidden="true"></i>ด่วนที่สุด</span>';
+    }
+    if (priority === 'ด่วน') {
+      return '<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">ด่วน</span>';
+    }
+    return '<span class="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-medium bg-slate-100 text-slate-600">ปกติ</span>';
+  };
+
+  const renderPersonalInbox = () => {
     const me = meId();
-    const isAdmin = isCurrentAdmin();
     const myDocs = state.documents.filter(d => isAssignedTo(d, me));
-    const pending = myDocs.filter(d => !isAckedBy(d, me));
-    const acked = myDocs.filter(d => isAckedBy(d, me));
-    const all = isAdmin ? state.documents.slice() : myDocs;
-    return { myDocs, pending, acked, all };
-  };
-
-  const updatePendingBadges = () => {
-    if (!state.currentUser) return;
-    const { pending } = getDocBuckets();
-    const badge = $('badge-doc-count');
-    if (badge) {
-      badge.textContent = pending.length;
-      badge.className = `ml-1 px-2.5 py-0.5 text-sm rounded-full font-bold ${pending.length ? 'bg-rose-500 text-white' : 'bg-hqd-100 text-hqd-800'}`;
-    }
-    document.title = pending.length ? `(${pending.length}) ${APP_TITLE}` : APP_TITLE;
-  };
-
-  const sortDocs = (docs) => {
-    const sort = state.systemSortOrder || 'date-desc';
-    const time = (d) => (d.startDate ? ymdToLocalDate(d.startDate).getTime() : 0) || toTimestamp(d.createdAt);
-    return docs.sort((a, b) => {
-      if (sort === 'priority') {
-        const diff = (PRIORITY_RANK[b.priority] || 1) - (PRIORITY_RANK[a.priority] || 1);
-        if (diff !== 0) return diff;
-        const da = daysUntil(a.endDate), db = daysUntil(b.endDate);
-        if (da !== null && db !== null && da !== db) return da - db; // ใกล้ครบกำหนดก่อน
-        return time(b) - time(a);
-      }
-      if (sort === 'date-asc') return time(a) - time(b) || toTimestamp(a.createdAt) - toTimestamp(b.createdAt);
-      return time(b) - time(a) || toTimestamp(b.createdAt) - toTimestamp(a.createdAt);
+    const unreadDocs = myDocs.filter(d => !isReadBy(d, me));
+    const readDocs = myDocs.filter(d => isReadBy(d, me));
+    const urgentOrDueUnread = unreadDocs.filter(d => {
+      const days = daysUntil(d.endDate);
+      return d.priority !== 'ปกติ' || (days !== null && days <= CONFIG.NEAR_DEADLINE_DAYS);
     });
-  };
 
-  const renderDocsSummary = (buckets) => {
-    const el = $('docs-summary');
-    if (!el) return;
-    const isAdmin = isCurrentAdmin();
-    const near = buckets.pending.filter(d => { const x = daysUntil(d.endDate); return x !== null && x >= 0 && x <= CONFIG.NEAR_DEADLINE_DAYS; }).length;
-    const overdue = buckets.pending.filter(d => { const x = daysUntil(d.endDate); return x !== null && x < 0; }).length;
+    const totalCount = myDocs.length;
+    const readRate = totalCount > 0 ? Math.round((readDocs.length / totalCount) * 100) : 100;
 
-    let fourth;
-    if (isAdmin) {
-      let sumAck = 0, sumTotal = 0, incomplete = 0;
-      state.documents.forEach(d => {
-        const s = getDocStats(d);
-        sumAck += s.ackCount;
-        sumTotal += s.total;
-        if (!s.isComplete) incomplete += 1;
-      });
-      const rate = sumTotal ? Math.round((sumAck / sumTotal) * 100) : 0;
-      fourth = { key: 'all', icon: 'fa-chart-line', tone: 'hqd', value: `${rate}%`, label: 'อัตรารับทราบรวมทั้งหน่วยงาน', sub: `ยังไม่ครบ ${incomplete} จาก ${state.documents.length} ฉบับ` };
-    } else {
-      fourth = { key: 'acked', icon: 'fa-circle-check', tone: 'emerald', value: buckets.acked.length, label: 'รับทราบแล้ว', sub: 'ฉบับ' };
-    }
-
-    const cards = [
-      { key: 'pending', icon: 'fa-inbox', tone: buckets.pending.length ? 'rose' : 'emerald', value: buckets.pending.length, label: 'รอท่านรับทราบ', sub: buckets.pending.length ? 'คลิกเพื่อดูรายการ' : 'ไม่มีค้าง เยี่ยมมาก!' },
-      { key: 'near', icon: 'fa-hourglass-half', tone: near ? 'amber' : 'slate', value: near, label: `ใกล้ครบกำหนด (≤ ${CONFIG.NEAR_DEADLINE_DAYS} วัน)`, sub: 'ที่ท่านยังไม่รับทราบ' },
-      { key: 'overdue', icon: 'fa-triangle-exclamation', tone: overdue ? 'rose' : 'slate', value: overdue, label: 'เกินกำหนดแล้ว', sub: 'ที่ท่านยังไม่รับทราบ' },
-      fourth
-    ];
-
-    el.innerHTML = cards.map(c => `
-      <button type="button" data-summary="${c.key}" class="summary-card summary-${c.tone} text-left p-5 rounded-3xl border-2 bg-white transition flex items-center gap-4 cursor-pointer">
-        <span class="summary-icon w-14 h-14 rounded-2xl flex items-center justify-center text-2xl flex-shrink-0" aria-hidden="true">
-          <i class="fa-solid ${c.icon}"></i>
-        </span>
-        <span class="min-w-0">
-          <span class="block text-3xl font-bold leading-none summary-value">${escapeHtml(c.value)}</span>
-          <span class="block text-base font-bold text-slate-800 mt-1">${escapeHtml(c.label)}</span>
-          <span class="block text-sm text-slate-500 truncate">${escapeHtml(c.sub)}</span>
+    // 1. Personal KPI Dashboard Cards
+    $('inbox-kpi-grid').innerHTML = `
+      <button type="button" data-inbox-kpi="unread"
+        class="text-left bg-white hover:bg-slate-50 rounded-2xl border ${unreadDocs.length ? 'border-rose-200' : 'border-slate-200'} p-4 shadow-sm transition cursor-pointer flex items-center justify-between gap-3">
+        <div>
+          <span class="block text-xs font-semibold text-slate-500">ยังไม่อ่าน (รอรับทราบ)</span>
+          <span class="block text-2xl sm:text-3xl font-bold ${unreadDocs.length ? 'text-rose-600' : 'text-slate-900'} mt-0.5">${unreadDocs.length} <span class="text-sm font-normal text-slate-500">เรื่อง</span></span>
+        </div>
+        <span class="w-11 h-11 rounded-xl ${unreadDocs.length ? 'bg-rose-50 text-rose-600' : 'bg-slate-100 text-slate-500'} flex items-center justify-center text-lg shrink-0">
+          <i class="fa-regular fa-envelope" aria-hidden="true"></i>
         </span>
       </button>
-    `).join('');
+
+      <button type="button" data-inbox-kpi="urgent"
+        class="text-left bg-white hover:bg-slate-50 rounded-2xl border ${urgentOrDueUnread.length ? 'border-amber-200' : 'border-slate-200'} p-4 shadow-sm transition cursor-pointer flex items-center justify-between gap-3">
+        <div>
+          <span class="block text-xs font-semibold text-slate-500">ด่วน / ใกล้หรือเกินกำหนด</span>
+          <span class="block text-2xl sm:text-3xl font-bold ${urgentOrDueUnread.length ? 'text-amber-600' : 'text-slate-900'} mt-0.5">${urgentOrDueUnread.length} <span class="text-sm font-normal text-slate-500">เรื่อง</span></span>
+        </div>
+        <span class="w-11 h-11 rounded-xl ${urgentOrDueUnread.length ? 'bg-amber-50 text-amber-600' : 'bg-slate-100 text-slate-500'} flex items-center justify-center text-lg shrink-0">
+          <i class="fa-regular fa-clock" aria-hidden="true"></i>
+        </span>
+      </button>
+
+      <button type="button" data-inbox-kpi="read"
+        class="text-left bg-white hover:bg-slate-50 rounded-2xl border border-slate-200 p-4 shadow-sm transition cursor-pointer flex items-center justify-between gap-3">
+        <div>
+          <span class="block text-xs font-semibold text-slate-500">อ่านรับทราบแล้ว (ค้นหาย้อนหลัง)</span>
+          <span class="block text-2xl sm:text-3xl font-bold text-emerald-600 mt-0.5">${readDocs.length} <span class="text-sm font-normal text-slate-500">เรื่อง</span></span>
+        </div>
+        <span class="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-lg shrink-0">
+          <i class="fa-solid fa-check" aria-hidden="true"></i>
+        </span>
+      </button>
+
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col justify-between">
+        <div class="flex items-baseline justify-between gap-2">
+          <span class="text-xs font-semibold text-slate-500">ความคืบหน้าการอ่านของฉัน</span>
+          <span class="text-lg font-bold text-brand-700">${readRate}%</span>
+        </div>
+        <div class="w-full bg-slate-100 rounded-full h-2.5 overflow-hidden my-2" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${readRate}" aria-label="อัตราการอ่านเอกสารของฉัน">
+          <div class="h-full rounded-full transition-all duration-300 ${readRate === 100 ? 'bg-emerald-500' : 'bg-brand-600'}" style="width: ${readRate}%"></div>
+        </div>
+        <div class="text-xs text-slate-500">อ่านแล้ว ${readDocs.length} จากทั้งหมด ${totalCount} เรื่อง</div>
+      </div>
+    `;
+
+    // 2. Update Tabs
+    $('inbox-count-unread').textContent = String(unreadDocs.length);
+    $('inbox-count-read').textContent = String(readDocs.length);
+    $('inbox-count-all').textContent = String(myDocs.length);
+
+    document.querySelectorAll('[data-inbox-tab]').forEach(tab => {
+      const selected = tab.getAttribute('data-inbox-tab') === state.inboxTab;
+      tab.setAttribute('aria-selected', String(selected));
+    });
+
+    // 3. Filter & Sort
+    let list = state.inboxTab === 'unread' ? unreadDocs
+      : state.inboxTab === 'read' ? readDocs
+        : myDocs;
+
+    const q = ($('inbox-search-input')?.value || '').trim().toLowerCase();
+    const typeVal = $('inbox-type-filter')?.value || 'all';
+    const prioVal = $('inbox-priority-filter')?.value || 'all';
+    const sortVal = $('inbox-sort-select')?.value || 'system';
+
+    if (q) {
+      list = list.filter(d =>
+        d.title.toLowerCase().includes(q) ||
+        d.id.toLowerCase().includes(q) ||
+        d.docType.toLowerCase().includes(q) ||
+        d.summary.toLowerCase().includes(q)
+      );
+    }
+    if (typeVal !== 'all') list = list.filter(d => d.docType === typeVal);
+    if (prioVal !== 'all') list = list.filter(d => d.priority === prioVal);
+
+    list = sortDocumentsList(list, sortVal);
+
+    const hasFilters = Boolean(q || typeVal !== 'all' || prioVal !== 'all' || sortVal !== 'system');
+    $('inbox-reset-btn').classList.toggle('hidden', !hasFilters);
+    $('inbox-result-summary').textContent = hasFilters ? `พบ ${list.length} เรื่อง` : '';
+
+    const grid = $('inbox-docs-grid');
+    const empty = $('inbox-empty-state');
+
+    if (list.length === 0) {
+      grid.innerHTML = '';
+      empty.classList.remove('hidden');
+      empty.innerHTML = renderInboxEmptyHtml({ hasFilters, unreadCount: unreadDocs.length, readCount: readDocs.length });
+      return;
+    }
+
+    empty.classList.add('hidden');
+    empty.innerHTML = '';
+    grid.innerHTML = list.map(renderPersonalDocCard).join('');
   };
 
-  const renderDocCard = (doc) => {
+  const renderPersonalDocCard = (doc) => {
     const me = meId();
-    const isAdmin = isCurrentAdmin();
-    const statusMeta = calculateDocStatus(doc);
-    const stats = statusMeta.stats;
-    const assignedToMe = isAssignedTo(doc, me);
-    const isAckByMe = isAckedBy(doc, me);
-    const myAckTime = isAckByMe && doc.acknowledgedDetails ? doc.acknowledgedDetails[me] : null;
-    const hasOpened = hasDocBeenRead(doc.id);
-    const isQueued = isAckByMe && getPendingAcks().some(p => p.docId === doc.id && p.userId === me);
-    const safeId = escapeHtml(doc.id);
-
-    // Priority Badge: Only 3 levels with distinct Elder-Friendly High-Contrast styling
-    // ปกติ: สีเขียวอ่อน | ด่วน: สีส้ม | ด่วนที่สุด: สีแดง
-    let priorityClass = 'priority-badge-normal';
-    let priorityIcon = '<i class="fa-solid fa-circle-check mr-1.5 text-emerald-600" aria-hidden="true"></i>';
-    if (doc.priority === 'ด่วนที่สุด') {
-      priorityClass = 'priority-badge-most-urgent';
-      priorityIcon = '<i class="fa-solid fa-triangle-exclamation mr-1.5 text-rose-600" aria-hidden="true"></i>';
-    } else if (doc.priority === 'ด่วน') {
-      priorityClass = 'priority-badge-urgent';
-      priorityIcon = '<i class="fa-solid fa-bell mr-1.5 text-amber-600" aria-hidden="true"></i>';
-    }
-
-    // Document Type Badge
-    const docType = doc.docType || inferDocType(doc);
-    const docTypeColor = DOC_TYPE_COLORS[docType] || 'bg-slate-100 text-slate-700 border-slate-300';
-    const docTypeIcon = DOC_TYPE_ICONS[docType] || '<i class="fa-solid fa-file-lines mr-1.5" aria-hidden="true"></i>';
-
-    // Target Scope Badge & Label
-    const isTargetAll = doc.targetType === 'all';
-    const targetBadgeHtml = isTargetAll
-      ? `<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-base font-bold bg-indigo-50 text-indigo-700 border border-indigo-200" title="เอกสารนี้เวียนถึงบุคลากรทุกคนในองค์กร">
-           <i class="fa-solid fa-bullhorn text-indigo-500" aria-hidden="true"></i><span>ส่งทุกคนในองค์กร</span>
-         </span>`
-      : `<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-base font-bold bg-amber-50 text-amber-800 border border-amber-200" title="เอกสารนี้ส่งเจาะจงรายบุคคล">
-           <i class="fa-solid fa-user-check text-amber-600" aria-hidden="true"></i><span>ส่งรายบุคคล (${stats.total} คน)</span>
-         </span>`;
-
-    const targetLabel = isTargetAll
-      ? `บุคลากรทุกคน (${stats.total} คน)`
-      : `ระบุเฉพาะบุคคล (${stats.total} คน)`;
-
-    let myActionHtml;
-    if (isAckByMe) {
-      myActionHtml = `
-        <div class="px-5 py-3 rounded-2xl bg-emerald-50 text-emerald-800 border-2 border-emerald-400 text-lg font-bold flex items-center justify-center gap-2 shadow-sm" title="${myAckTime ? `รับทราบเมื่อ ${escapeHtml(formatThaiDateTime(myAckTime))}` : ''}">
-          <i class="fa-solid ${isQueued ? 'fa-cloud-arrow-up text-amber-600' : 'fa-circle-check text-emerald-600'} text-xl" aria-hidden="true"></i>
-          <span>${isQueued ? 'รับทราบแล้ว (รอส่ง)' : 'รับทราบแล้ว'}</span>
-        </div>
-        <button type="button" data-action="view" data-id="${safeId}"
-          class="px-4 py-3 rounded-2xl border-2 border-slate-300 hover:border-slate-400 hover:bg-slate-100 text-slate-700 text-base font-bold transition flex items-center justify-center gap-2 cursor-pointer shadow-sm">
-          <i class="fa-regular fa-file-lines text-slate-500 text-lg" aria-hidden="true"></i>
-          <span>ดูเอกสาร</span>
-        </button>`;
-    } else if (assignedToMe) {
-      myActionHtml = `
-        <button type="button" data-action="view" data-id="${safeId}"
-          class="px-6 py-3.5 rounded-2xl bg-hqd-600 hover:bg-hqd-700 active:scale-[0.98] text-white text-lg font-bold shadow-md shadow-hqd-600/30 transition flex items-center justify-center gap-2 cursor-pointer ring-4 ring-transparent hover:ring-hqd-200">
-          <i class="fa-solid fa-book-open-reader text-xl" aria-hidden="true"></i>
-          <span>เปิดอ่านและรับทราบ</span>
-        </button>`;
-    } else {
-      myActionHtml = `
-        <button type="button" data-action="view" data-id="${safeId}"
-          class="px-4 py-3 rounded-2xl border-2 border-slate-300 hover:border-slate-400 hover:bg-slate-100 text-slate-700 text-base font-bold transition flex items-center justify-center gap-2 cursor-pointer shadow-sm"
-          title="ท่านไม่ได้อยู่ในกลุ่มเป้าหมายของเอกสารนี้">
-          <i class="fa-regular fa-eye text-slate-500 text-lg" aria-hidden="true"></i>
-          <span>ดูเอกสาร</span>
-        </button>`;
-    }
+    const read = isReadBy(doc, me);
+    const readAt = read ? getReadTimestamp(doc, me) : '';
+    const openedBefore = !read && state.openedDocIds.has(doc.id);
+    const isPendingSync = read && getPendingAcks().some(p => p.docId === doc.id && normId(p.userId) === normId(me));
+    const vis = computeCardVisualState(doc, 'personal');
+    const attCount = doc.attachments.length;
 
     return `
-      <article class="doc-card ${statusMeta.glowClass} bg-white rounded-3xl p-6 sm:p-8 border-2 transition-all flex flex-col justify-between" aria-label="${escapeHtml(doc.title)}">
-        <div>
-          <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
-            <div class="flex items-center gap-2 flex-wrap">
-              <span class="px-3 py-1 rounded-xl text-base font-bold bg-slate-100 text-slate-700 border border-slate-300">${safeId}</span>
-              <span class="px-3.5 py-1 rounded-xl text-base font-bold border ${docTypeColor}">${docTypeIcon}${escapeHtml(docType)}</span>
-              <span class="px-3.5 py-1 rounded-xl text-base font-bold ${priorityClass}">${priorityIcon}${escapeHtml(doc.priority)}</span>
-              ${isAdmin ? targetBadgeHtml : ''}
-              ${doc.isPendingLocal ? '<span class="px-3 py-1 rounded-xl text-sm font-bold bg-sky-50 text-sky-800 border border-sky-300"><i class="fa-solid fa-rotate mr-1" aria-hidden="true"></i>กำลังซิงค์</span>' : ''}
+      <article class="doc-card ${vis.glowClass} p-5 sm:p-6 flex flex-col justify-between gap-4">
+        <div class="space-y-3">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-100 text-slate-600">${escapeHtml(doc.id)}</span>
+              <span class="px-2.5 py-0.5 rounded-md text-xs font-semibold bg-brand-50 text-brand-700 border border-brand-100">${escapeHtml(doc.docType)}</span>
+              ${getPriorityBadgeHtml(doc.priority)}
             </div>
-            <span class="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-base font-bold border ${statusMeta.badgeColor}">
-              ${statusMeta.iconHtml}
-              <span>${escapeHtml(statusMeta.text)}</span>
+            <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold border ${vis.badgeClass}">
+              ${isPendingSync ? 'กำลังซิงค์สถานะ...' : escapeHtml(vis.badgeText)}
             </span>
           </div>
 
-          <h3 class="text-2xl font-bold text-slate-900 leading-snug mb-3 break-words">${escapeHtml(doc.title)}</h3>
+          <h2 class="text-lg sm:text-xl font-bold text-slate-900 leading-snug break-words">${escapeHtml(doc.title)}</h2>
 
-          ${!isAckByMe && assignedToMe && hasOpened ? `
-            <p class="mb-3 inline-flex items-center gap-2 text-base font-semibold text-amber-800 bg-amber-50 border border-amber-300 px-3 py-1.5 rounded-xl">
-              <i class="fa-solid fa-eye" aria-hidden="true"></i> ท่านเคยเปิดดูแล้ว แต่ยังไม่ได้กดรับทราบ
-            </p>` : ''}
+          ${doc.summary ? `
+            <p class="text-sm text-slate-700 bg-slate-50 border border-slate-200/80 rounded-xl px-3.5 py-2.5 leading-relaxed font-reading whitespace-pre-line">${escapeHtml(doc.summary)}</p>
+          ` : ''}
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-base text-slate-600 mb-6 bg-slate-50 p-4 rounded-2xl border border-slate-200">
-            <div class="flex items-center gap-2">
-              <i class="fa-solid fa-calendar-plus text-hqd-600" aria-hidden="true"></i>
-              <span>เริ่ม: <strong>${escapeHtml(formatThaiDate(doc.startDate))}</strong></span>
-            </div>
-            <div class="flex items-center gap-2">
-              <i class="fa-solid fa-calendar-check text-rose-500" aria-hidden="true"></i>
-              <span>ครบกำหนด: <strong>${escapeHtml(formatThaiDate(doc.endDate))}</strong></span>
-            </div>
-            <div class="flex items-center gap-2 sm:col-span-2">
-              <i class="fa-solid fa-users ${isTargetAll ? 'text-indigo-500' : 'text-amber-500'}" aria-hidden="true"></i>
-              <span>เป้าหมาย: <strong>${escapeHtml(targetLabel)}</strong></span>
-            </div>
-            ${isAckByMe && myAckTime ? `
-            <div class="flex items-center gap-2 sm:col-span-2 text-emerald-800">
-              <i class="fa-solid fa-signature text-emerald-600" aria-hidden="true"></i>
-              <span>ท่านรับทราบเมื่อ: <strong>${escapeHtml(formatThaiDateTime(myAckTime))}</strong></span>
-            </div>` : ''}
-          </div>
-
-          ${isAdmin ? `
-            <div class="mb-6 p-4 rounded-2xl bg-blue-50/60 border border-blue-200">
-              <div class="flex justify-between items-center text-base font-bold text-slate-800 mb-2 gap-2 flex-wrap">
-                <span class="flex items-center gap-2">
-                  <i class="fa-solid fa-chart-simple text-hqd-600" aria-hidden="true"></i>
-                  <span>ความคืบหน้าการรับทราบ</span>
-                </span>
-                <span class="text-hqd-800">${stats.ackCount} / ${stats.total} คน (${stats.percent}%)</span>
-              </div>
-              <div class="w-full bg-slate-200 rounded-full h-4 overflow-hidden border border-slate-300" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${stats.percent}" aria-label="ความคืบหน้าการรับทราบ">
-                <div class="h-full rounded-full transition-all duration-500 ${stats.isComplete ? 'bg-emerald-500' : 'bg-hqd-600'}" style="width: ${stats.percent}%"></div>
-              </div>
+          ${openedBefore ? `
+            <div class="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg">
+              <i class="fa-regular fa-eye" aria-hidden="true"></i>
+              <span>เปิดดูแล้ว แต่ยังไม่ได้กดยืนยันรับทราบ</span>
             </div>
           ` : ''}
         </div>
 
-        <div class="pt-4 border-t-2 border-slate-100 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-          <div class="flex items-center gap-2 flex-wrap">
-            ${isAdmin ? `
-              <button type="button" data-action="track" data-id="${safeId}"
-                class="px-4 py-3 rounded-2xl bg-purple-50 hover:bg-purple-100 text-purple-800 border-2 border-purple-300 text-lg font-bold transition flex items-center justify-center gap-2 cursor-pointer"
-                title="ดูรายชื่อผู้รับทราบแล้วและยังไม่อ่าน">
-                <i class="fa-solid fa-chart-pie" aria-hidden="true"></i>
-                <span>ภาพรวม</span>
-              </button>
-              <button type="button" data-action="delete" data-id="${safeId}"
-                class="px-3.5 py-3 rounded-2xl bg-rose-50 hover:bg-rose-100 text-rose-700 border-2 border-rose-300 text-lg font-bold transition flex items-center justify-center gap-1.5 cursor-pointer"
-                title="ลบเอกสารนี้" aria-label="ลบเอกสาร ${escapeHtml(doc.title)}">
-                <i class="fa-solid fa-trash-can text-rose-600" aria-hidden="true"></i>
-                <span>ลบ</span>
-              </button>
-            ` : ''}
+        <div class="space-y-3.5 pt-2 border-t border-slate-100">
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm text-slate-500">
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <span>เริ่ม: <strong class="text-slate-700 font-medium">${escapeHtml(formatThaiDate(doc.startDate))}</strong></span>
+              <span>ครบกำหนด: <strong class="text-slate-700 font-medium">${escapeHtml(formatThaiDate(doc.endDate))}</strong></span>
+            </div>
+            <span class="inline-flex items-center gap-1 text-xs font-medium text-slate-600">
+              <i class="fa-solid fa-paperclip text-slate-400" aria-hidden="true"></i>
+              ${attCount} รายการแนบ
+            </span>
           </div>
-          <div class="flex items-center gap-2 flex-wrap justify-end">
-            ${myActionHtml}
+
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            ${read ? `
+              <div class="text-xs sm:text-sm font-medium text-emerald-800 flex items-center gap-1.5">
+                <i class="fa-solid fa-circle-check text-emerald-600" aria-hidden="true"></i>
+                <span>รับทราบแล้ว${readAt ? ` • ${escapeHtml(formatThaiDateTime(readAt))}` : ''}</span>
+              </div>
+              <button type="button" data-open-doc="${escapeHtml(doc.id)}"
+                class="px-4 py-2 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold text-sm transition inline-flex items-center justify-center gap-2 cursor-pointer">
+                <i class="fa-regular fa-file-lines" aria-hidden="true"></i>
+                <span>เปิดดูเอกสารอีกครั้ง</span>
+              </button>
+            ` : `
+              <span class="text-xs text-slate-500 hidden sm:inline">คลิกเปิดอ่านเพื่อกดรับทราบ</span>
+              <button type="button" data-open-doc="${escapeHtml(doc.id)}"
+                class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold text-sm sm:text-base transition inline-flex items-center justify-center gap-2 cursor-pointer shadow-sm">
+                <i class="fa-solid fa-book-open" aria-hidden="true"></i>
+                <span>เปิดอ่านและรับทราบ</span>
+              </button>
+            `}
           </div>
         </div>
       </article>
     `;
   };
 
-  /**
-   * Populate Target User Filter dropdown for Admin
-   */
-  const populateTargetUserFilter = () => {
-    const sel = $('doc-target-user-filter');
-    if (!sel) return;
-    const currentVal = sel.value;
-    const users = (state.users || []).slice().sort((a, b) => (a.name || '').localeCompare(b.name || '', 'th'));
-    sel.innerHTML = '<option value="all">-- ทุกคนที่มีในระบบ (ไม่เจาะจงบุคคล) --</option>' +
-      users.map(u => `<option value="${escapeHtml(u.id)}">${escapeHtml(u.name)}${u.department ? ` (${escapeHtml(u.department)})` : ''}</option>`).join('');
-    if (currentVal && Array.from(sel.options).some(o => o.value === currentVal)) {
-      sel.value = currentVal;
-    }
-  };
-
-  const renderDocuments = () => {
-    const grid = $('docs-grid');
-    const emptyState = $('docs-empty-state');
-    const searchInput = $('doc-search-input');
-    const statusFilter = $('doc-status-filter');
-    const priorityFilter = $('doc-priority-filter');
-    const typeFilter = $('doc-type-filter');
-    const targetFilter = $('doc-target-filter');
-    const targetUserFilter = $('doc-target-user-filter');
-    const targetUserWrapper = $('doc-target-user-filter-wrapper');
-    if (!grid || !state.currentUser) return;
-
-    const isAdmin = isCurrentAdmin();
-    const buckets = getDocBuckets();
-
-    // Sub-tab badges & hints
-    $('badge-subtab-pending').textContent = buckets.pending.length;
-    $('badge-subtab-acked').textContent = buckets.acked.length;
-    $('badge-subtab-all').textContent = buckets.all.length;
-    updatePendingBadges();
-
-    ['pending', 'acked', 'all'].forEach(key => {
-      const btn = $(`doc-subtab-${key}`);
-      if (!btn) return;
-      btn.classList.toggle('active', state.docSubTab === key);
-      btn.setAttribute('aria-selected', String(state.docSubTab === key));
-    });
-
-    const hint = $('doc-subtab-hint');
-    if (hint) {
-      hint.textContent = state.docSubTab === 'pending'
-        ? 'แสดงเฉพาะเอกสารที่ท่านยังไม่ได้กดรับทราบ'
-        : state.docSubTab === 'acked'
-          ? 'แสดงเอกสารที่ท่านกดรับทราบเรียบร้อยแล้ว'
-          : (isAdmin ? 'แสดงเอกสารเวียนทั้งหมดในระบบ (สิทธิ์ผู้ดูแล)' : 'แสดงเอกสารทั้งหมดที่มอบหมายให้ท่าน');
-    }
-
-    renderDocsSummary(buckets);
-    renderAdminSortControls();
-
-    let displayDocs = state.docSubTab === 'pending' ? buckets.pending
-      : state.docSubTab === 'acked' ? buckets.acked
-        : buckets.all;
-
-    // Search filter
-    const searchTerm = searchInput ? searchInput.value.trim().toLowerCase() : '';
-    if (searchTerm) {
-      displayDocs = displayDocs.filter(d =>
-        (d.title || '').toLowerCase().includes(searchTerm) ||
-        (d.id || '').toLowerCase().includes(searchTerm) ||
-        (d.docType || inferDocType(d)).toLowerCase().includes(searchTerm)
-      );
-    }
-
-    // Priority filter
-    const selectedPriority = priorityFilter ? priorityFilter.value : 'all';
-    if (selectedPriority !== 'all') {
-      displayDocs = displayDocs.filter(d => d.priority === selectedPriority);
-    }
-
-    // Status filter
-    const selectedStatus = statusFilter ? statusFilter.value : 'all';
-    if (selectedStatus !== 'all') {
-      displayDocs = displayDocs.filter(d => calculateDocStatus(d).statusKey === selectedStatus);
-    }
-
-    // Official Document Type filter
-    const selectedType = typeFilter ? typeFilter.value : 'all';
-    if (selectedType !== 'all') {
-      displayDocs = displayDocs.filter(d => (d.docType || inferDocType(d)) === selectedType);
-    }
-
-    // Delivery Target filter (All vs Individual)
-    const selectedTarget = (isAdmin && targetFilter) ? targetFilter.value : 'all';
-    const isIndividual = selectedTarget === 'individual' || selectedTarget === 'specific';
-    if (targetUserWrapper) {
-      if (isAdmin && isIndividual) {
-        targetUserWrapper.classList.remove('hidden');
-      } else {
-        targetUserWrapper.classList.add('hidden');
-      }
-    }
-
-    if (selectedTarget === 'all_staff' || selectedTarget === 'everyone') {
-      displayDocs = displayDocs.filter(d => d.targetType === 'all');
-    } else if (isIndividual) {
-      displayDocs = displayDocs.filter(d => d.targetType !== 'all');
-    }
-
-    // Specific individual personnel filter
-    const selectedTargetUser = (isAdmin && targetUserFilter && isIndividual) ? targetUserFilter.value : 'all';
-    if (selectedTargetUser !== 'all') {
-      displayDocs = displayDocs.filter(d => {
-        if (d.targetType === 'all') return true;
-        return Array.isArray(d.targetUsers) && d.targetUsers.some(uid => normId(uid) === normId(selectedTargetUser));
-      });
-    }
-
-    displayDocs = sortDocs(displayDocs.slice());
-
-    const isFiltered = Boolean(
-      searchTerm ||
-      selectedPriority !== 'all' ||
-      selectedStatus !== 'all' ||
-      selectedType !== 'all' ||
-      selectedTarget !== 'all' ||
-      selectedTargetUser !== 'all'
-    );
-
-    const resultCount = $('docs-result-count');
-    if (resultCount) {
-      resultCount.textContent = isFiltered ? `พบ ${displayDocs.length} ฉบับตามตัวกรอง` : '';
-    }
-
-    if (displayDocs.length === 0) {
-      grid.innerHTML = '';
-      emptyState.classList.remove('hidden');
-      emptyState.innerHTML = renderEmptyState({ isFiltered, buckets, isAdmin });
-      return;
-    }
-
-    emptyState.classList.add('hidden');
-    emptyState.innerHTML = '';
-    grid.innerHTML = displayDocs.map(renderDocCard).join('');
-  };
-
-  const renderEmptyState = ({ isFiltered, buckets, isAdmin }) => {
-    if (isFiltered) {
+  const renderInboxEmptyHtml = ({ hasFilters, unreadCount, readCount }) => {
+    if (hasFilters) {
       return `
-        <div class="text-center py-16 px-6 bg-white rounded-3xl border-2 border-dashed border-slate-300">
-          <div class="w-20 h-20 mx-auto rounded-full bg-slate-100 text-slate-400 flex items-center justify-center text-3xl mb-4"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></div>
-          <h3 class="text-2xl font-bold text-slate-800 mb-2">ไม่พบเอกสารที่ตรงกับเงื่อนไขการค้นหา</h3>
-          <p class="text-slate-500 text-lg max-w-md mx-auto mb-5">ลองเปลี่ยนคำค้นหา หรือล้างตัวกรองเพื่อค้นหาอีกครั้ง</p>
-          <button type="button" data-empty-action="reset-filters" class="px-6 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-2xl transition cursor-pointer">ล้างตัวกรองทั้งหมด</button>
-        </div>`;
-    }
-    if (state.docSubTab === 'pending') {
-      return `
-        <div class="text-center py-16 px-6 bg-white rounded-3xl border-2 border-emerald-300 shadow-sm">
-          <div class="w-24 h-24 mx-auto rounded-3xl bg-emerald-100 text-emerald-600 flex items-center justify-center text-5xl mb-4 shadow-sm ring-8 ring-emerald-50"><i class="fa-solid fa-circle-check" aria-hidden="true"></i></div>
-          <h3 class="text-2xl sm:text-3xl font-bold text-slate-900 mb-2">ยอดเยี่ยมมาก! ไม่มีเอกสารค้างรับทราบ</h3>
-          <p class="text-slate-600 text-lg sm:text-xl max-w-lg mx-auto mb-6">ท่านได้เปิดอ่านและกดรับทราบเอกสารเวียนที่มอบหมายครบถ้วนทุกฉบับแล้ว</p>
-          ${buckets.acked.length ? `
-          <button type="button" data-empty-action="go-acked" class="px-8 py-3.5 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white text-xl font-bold rounded-2xl shadow-lg shadow-emerald-600/30 transition inline-flex items-center gap-3 cursor-pointer">
-            <i class="fa-solid fa-list-check" aria-hidden="true"></i><span>ดูเอกสารที่รับทราบแล้ว (${buckets.acked.length} ฉบับ)</span>
-          </button>` : ''}
-          ${isAdmin && state.documents.length === 0 ? `
-          <button type="button" data-empty-action="create" class="mt-3 px-8 py-3.5 bg-hqd-600 hover:bg-hqd-700 text-white text-xl font-bold rounded-2xl shadow-lg shadow-hqd-600/30 transition inline-flex items-center gap-3 cursor-pointer">
-            <i class="fa-solid fa-file-circle-plus" aria-hidden="true"></i><span>สร้างเอกสารเวียนฉบับแรก</span>
-          </button>` : ''}
-        </div>`;
-    }
-    if (state.docSubTab === 'acked') {
-      return `
-        <div class="text-center py-16 px-6 bg-white rounded-3xl border-2 border-dashed border-slate-300">
-          <div class="w-20 h-20 mx-auto rounded-full bg-slate-100 text-slate-400 flex items-center justify-center text-3xl mb-4"><i class="fa-solid fa-file-circle-check" aria-hidden="true"></i></div>
-          <h3 class="text-2xl font-bold text-slate-800 mb-2">ยังไม่มีเอกสารที่รับทราบแล้ว</h3>
-          <p class="text-slate-500 text-lg max-w-md mx-auto mb-6">เมื่อท่านเปิดอ่านและกดยืนยันรับทราบเอกสาร รายการจะย้ายมาแสดงที่หน้านี้</p>
-          <button type="button" data-empty-action="go-pending" class="px-8 py-3.5 bg-hqd-600 hover:bg-hqd-700 text-white text-xl font-bold rounded-2xl shadow-lg shadow-hqd-600/30 transition inline-flex items-center gap-3 cursor-pointer">
-            <i class="fa-solid fa-clock" aria-hidden="true"></i><span>ไปที่เอกสารรอรับทราบ (${buckets.pending.length} ฉบับ)</span>
+        <div class="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-3">
+          <div class="w-12 h-12 mx-auto rounded-xl bg-slate-100 text-slate-400 flex items-center justify-center text-xl">
+            <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+          </div>
+          <h2 class="text-lg font-bold text-slate-900">ไม่พบเอกสารตามคำค้นหา</h2>
+          <p class="text-sm text-slate-500">ลองเปลี่ยนคำค้นหาหรือล้างตัวกรองเพื่อดูรายการทั้งหมด</p>
+          <button type="button" data-inbox-empty="reset" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold cursor-pointer">
+            ล้างตัวกรองทั้งหมด
           </button>
         </div>`;
     }
+    if (state.inboxTab === 'unread') {
+      return `
+        <div class="bg-white rounded-2xl border border-emerald-200 p-10 text-center space-y-3">
+          <div class="w-14 h-14 mx-auto rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-2xl">
+            <i class="fa-solid fa-check" aria-hidden="true"></i>
+          </div>
+          <h2 class="text-xl font-bold text-slate-900">ไม่มีหนังสือเวียนค้างอ่าน</h2>
+          <p class="text-sm sm:text-base text-slate-600">ท่านได้เปิดอ่านและกดรับทราบเอกสารครบทุกเรื่องแล้ว</p>
+          ${readCount > 0 ? `
+            <button type="button" data-inbox-empty="go-read" class="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold cursor-pointer">
+              ดูประวัติเอกสารที่อ่านแล้ว (${readCount} เรื่อง)
+            </button>
+          ` : ''}
+        </div>`;
+    }
     return `
-      <div class="text-center py-16 px-4 bg-white rounded-3xl border-2 border-dashed border-slate-300">
-        <div class="w-24 h-24 mx-auto rounded-full bg-slate-100 text-slate-400 flex items-center justify-center text-4xl mb-4"><i class="fa-solid fa-folder-open" aria-hidden="true"></i></div>
-        <h3 class="text-2xl font-bold text-slate-800 mb-2">ยังไม่มีเอกสารเวียนในระบบ</h3>
-        <p class="text-slate-500 text-lg max-w-md mx-auto mb-6">${isAdmin ? 'ท่านสามารถสร้างเอกสารเวียนฉบับแรกได้ทันที' : 'ขณะนี้ยังไม่มีเอกสารที่มอบหมายให้ท่าน'}</p>
-        ${isAdmin ? `
-          <button type="button" data-empty-action="create" class="px-8 py-3.5 bg-hqd-600 hover:bg-hqd-700 text-white text-xl font-bold rounded-2xl shadow-lg shadow-hqd-600/30 transition inline-flex items-center gap-3 cursor-pointer">
-            <i class="fa-solid fa-file-circle-plus" aria-hidden="true"></i><span>สร้างเอกสารเวียนฉบับแรก</span>
-          </button>` : ''}
+      <div class="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-2">
+        <div class="w-12 h-12 mx-auto rounded-xl bg-slate-100 text-slate-400 flex items-center justify-center text-xl">
+          <i class="fa-regular fa-folder-open" aria-hidden="true"></i>
+        </div>
+        <h2 class="text-lg font-bold text-slate-900">${state.inboxTab === 'read' ? 'ยังไม่มีรายการที่อ่านแล้ว' : 'ยังไม่มีเอกสารเวียนถึงท่าน'}</h2>
+        <p class="text-sm text-slate-500">${unreadCount > 0 ? `ท่านมีเอกสารรออ่าน ${unreadCount} เรื่องในแท็บ "ยังไม่อ่าน"` : 'เมื่อมีหนังสือเวียนส่งถึงท่าน รายการจะแสดงในหน้านี้'}</p>
       </div>`;
   };
 
-  const resetDocFilters = () => {
-    const s = $('doc-search-input'); if (s) s.value = '';
-    const p = $('doc-priority-filter'); if (p) p.value = 'all';
-    const st = $('doc-status-filter'); if (st) st.value = 'all';
-    const t = $('doc-type-filter'); if (t) t.value = 'all';
-    const tg = $('doc-target-filter'); if (tg) tg.value = 'all';
-    const tu = $('doc-target-user-filter'); if (tu) tu.value = 'all';
-    const tuw = $('doc-target-user-filter-wrapper'); if (tuw) tuw.classList.add('hidden');
+  /* ==========================================================================
+     12. POPUP VIEWER & 1-CLICK ACKNOWLEDGE
+     ========================================================================== */
+  const toDrivePreviewUrl = (url) => {
+    const s = String(url || '').trim();
+    const m = s.match(/\/file\/d\/([a-zA-Z0-9_-]+)/) || s.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+    return m ? `https://drive.google.com/file/d/${m[1]}/preview` : '';
   };
 
-  const renderAdminSortControls = () => {
-    const isAdmin = isCurrentAdmin();
-    const currentSort = state.systemSortOrder || 'date-desc';
-    const sortButtonsWrapper = $('admin-sort-buttons-wrapper');
-    const userSortWrapper = $('user-sort-display-wrapper');
-    const userSortLabel = $('user-sort-order-label');
-    const subtitle = $('admin-sort-subtitle');
-    const badge = $('admin-sort-badge-enforced');
-
-    if (sortButtonsWrapper) sortButtonsWrapper.classList.toggle('hidden', !isAdmin);
-    if (userSortWrapper) userSortWrapper.classList.toggle('hidden', isAdmin);
-    if (badge) badge.classList.toggle('hidden', !isAdmin);
-    if (subtitle) {
-      subtitle.textContent = isAdmin
-        ? 'กดปุ่มด้านขวาเพื่อกำหนดลำดับเอกสารที่บุคลากรทุกคนจะเห็น'
-        : 'จัดเรียงตามลำดับที่ผู้ดูแลระบบกำหนดไว้สำหรับบุคลากรทุกคน';
-    }
-
-    if (isAdmin) {
-      document.querySelectorAll('.admin-sort-btn').forEach(btn => {
-        const active = btn.getAttribute('data-sort') === currentSort;
-        btn.setAttribute('aria-pressed', String(active));
-        btn.className = active
-          ? 'admin-sort-btn px-4 py-2.5 rounded-xl font-bold text-base transition flex items-center gap-2 cursor-pointer shadow-md bg-hqd-600 text-white ring-2 ring-hqd-300'
-          : 'admin-sort-btn px-4 py-2.5 rounded-xl font-bold text-base transition flex items-center gap-2 cursor-pointer shadow-sm border border-slate-300 bg-white text-slate-700 hover:bg-slate-100';
-      });
-    } else if (userSortLabel) {
-      userSortLabel.innerHTML = `${SORT_ICONS[currentSort] || ''} <span>${escapeHtml(SORT_LABELS[currentSort] || currentSort)}</span>`;
-    }
+  const cleanupViewerMedia = () => {
+    const iframe = $('viewer-iframe');
+    const img = $('viewer-image');
+    if (iframe) iframe.src = 'about:blank';
+    if (img) img.removeAttribute('src');
+    state.activeBlobUrls.forEach(u => URL.revokeObjectURL(u));
+    state.activeBlobUrls = [];
+    state.viewingDocId = null;
+    state.viewingAttachmentIndex = 0;
   };
 
-  const setSystemSortOrder = async (newSort) => {
-    if (!SORT_OPTIONS.includes(newSort) || !isCurrentAdmin()) return;
-    if (newSort === state.systemSortOrder) return;
-    const previous = state.systemSortOrder;
-    state.systemSortOrder = newSort;
-    localStorage.setItem(CONFIG.STORAGE_KEY_SORT, newSort);
-    renderDocuments();
-
-    try {
-      const r = await apiPost('updateSystemConfig', { data: { documentSortOrder: newSort } });
-      if (isSuccess(r)) {
-        showToast(`บันทึกการจัดเรียงสำหรับทุกคน: ${SORT_LABELS[newSort]} แล้ว`, 'success');
-      } else {
-        throw new Error(r && r.message ? r.message : 'บันทึกไม่สำเร็จ');
-      }
-    } catch (err) {
-      state.systemSortOrder = previous;
-      localStorage.setItem(CONFIG.STORAGE_KEY_SORT, previous);
-      renderDocuments();
-      showToast(`ไม่สามารถบันทึกการจัดเรียงได้: ${err.message}`, 'error');
-    }
-  };
-
-  /**
-   * Action: Acknowledge a circular document
-   * บันทึกในเครื่องทันที + เข้าคิวส่งซ้ำอัตโนมัติจนกว่าเซิร์ฟเวอร์ยืนยัน
-   */
-  const acknowledgeDocument = async (docId) => {
-    if (!state.currentUser) return;
+  const openViewerDialog = (docId, attIndex = 0) => {
     const doc = state.documents.find(d => d.id === docId);
     if (!doc) return;
+
+    cleanupViewerMedia();
+    state.viewingDocId = docId;
+    markDocOpened(docId);
+
+    $('viewer-badges').innerHTML = `
+      <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold">${escapeHtml(doc.id)}</span>
+      <span class="px-2 py-0.5 rounded bg-brand-50 text-brand-700 font-semibold">${escapeHtml(doc.docType)}</span>
+      ${getPriorityBadgeHtml(doc.priority)}
+    `;
+    $('viewer-title').textContent = doc.title;
+
+    const sumBox = $('viewer-summary-box');
+    if (doc.summary) {
+      sumBox.textContent = `หมายเหตุ: ${doc.summary}`;
+      sumBox.classList.remove('hidden');
+    } else {
+      sumBox.classList.add('hidden');
+    }
+
+    renderViewerAttachmentTabs(doc, attIndex);
+    renderViewerAttachmentContent(doc, attIndex);
+    renderViewerFooter(doc);
+
+    openDialog('dialog-viewer');
+    // อัปเดตป้าย "เปิดดูแล้ว" เบื้องหลัง
+    if (state.activeMode === 'inbox') renderPersonalInbox();
+  };
+
+  const renderViewerAttachmentTabs = (doc, activeIdx) => {
+    const bar = $('viewer-attachments-bar');
+    const list = doc.attachments || [];
+    if (list.length <= 1) {
+      bar.classList.add('hidden');
+      bar.innerHTML = '';
+      return;
+    }
+
+    bar.classList.remove('hidden');
+    bar.innerHTML = list.map((att, idx) => {
+      const active = idx === activeIdx;
+      const icon = att.kind === 'link' && !toDrivePreviewUrl(att.url) ? 'fa-link' : 'fa-file-lines';
+      return `
+        <button type="button" data-viewer-att="${idx}"
+          class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap inline-flex items-center gap-1.5 transition cursor-pointer min-h-[34px] ${active ? 'bg-brand-600 text-white shadow-sm' : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'}">
+          <i class="fa-solid ${icon}" aria-hidden="true"></i>
+          <span>${idx + 1}. ${escapeHtml(att.name)}</span>
+        </button>
+      `;
+    }).join('');
+  };
+
+  const renderViewerAttachmentContent = (doc, idx) => {
+    state.viewingAttachmentIndex = idx;
+    const att = (doc.attachments || [])[idx];
+    const iframe = $('viewer-iframe');
+    const img = $('viewer-image');
+    const linkCard = $('viewer-link-card');
+    const extBtn = $('viewer-external-link');
+
+    iframe.classList.add('hidden');
+    img.classList.add('hidden');
+    linkCard.classList.add('hidden');
+    iframe.src = 'about:blank';
+
+    if (!att || !att.url) {
+      $('viewer-link-card-title').textContent = 'ไม่พบไฟล์แนบในรายการนี้';
+      $('viewer-link-card-url').textContent = '';
+      $('viewer-link-card-btn').classList.add('hidden');
+      extBtn.classList.add('hidden');
+      linkCard.classList.remove('hidden');
+      return;
+    }
+
+    $('viewer-link-card-btn').classList.remove('hidden');
+    extBtn.classList.remove('hidden');
+    extBtn.href = att.url;
+
+    const drivePreview = toDrivePreviewUrl(att.url);
+    const isDirectImage = !drivePreview && (/^image\//i.test(att.mimeType || '') || /\.(png|jpe?g|webp|gif)(\?|$)/i.test(att.url));
+    const isDirectPdf = !drivePreview && (/application\/pdf/i.test(att.mimeType || '') || /\.pdf(\?|$)/i.test(att.url));
+
+    if (drivePreview) {
+      iframe.src = drivePreview;
+      iframe.classList.remove('hidden');
+    } else if (isDirectImage) {
+      img.src = att.url;
+      img.classList.remove('hidden');
+    } else if (isDirectPdf) {
+      iframe.src = att.url;
+      iframe.classList.remove('hidden');
+    } else {
+      $('viewer-link-card-title').textContent = att.name || 'ลิงก์เอกสารภายนอก';
+      $('viewer-link-card-url').textContent = att.url;
+      $('viewer-link-card-btn').href = att.url;
+      linkCard.classList.remove('hidden');
+    }
+  };
+
+  const renderViewerFooter = (doc) => {
     const me = meId();
-    if (isAckedBy(doc, me)) return;
+    const assigned = isAssignedTo(doc, me);
+    const alreadyRead = isReadBy(doc, me);
+    const readAt = alreadyRead ? getReadTimestamp(doc, me) : '';
 
-    const ackAt = nowStamp();
-    if (!Array.isArray(doc.acknowledgedUsers)) doc.acknowledgedUsers = [];
-    if (!doc.acknowledgedDetails) doc.acknowledgedDetails = {};
+    $('viewer-status-meta').textContent = `เริ่มเวียน ${formatThaiDate(doc.startDate)} • ครบกำหนด ${formatThaiDate(doc.endDate)}`;
+
+    const slot = $('viewer-action-slot');
+    if (alreadyRead) {
+      slot.innerHTML = `
+        <div class="px-4 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-semibold inline-flex items-center gap-2">
+          <i class="fa-solid fa-circle-check text-emerald-600" aria-hidden="true"></i>
+          <span>อ่านและรับทราบแล้ว${readAt ? ` (${escapeHtml(formatThaiDateTime(readAt))})` : ''}</span>
+        </div>
+      `;
+    } else if (assigned) {
+      // 1-Click Read Confirmation (No redundant checkbox step per user preference A3)
+      slot.innerHTML = `
+        <button type="button" id="viewer-ack-btn"
+          class="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-semibold text-base transition inline-flex items-center justify-center gap-2 cursor-pointer shadow-sm">
+          <i class="fa-solid fa-check" aria-hidden="true"></i>
+          <span>อ่านและรับทราบแล้ว</span>
+        </button>
+      `;
+    } else {
+      slot.innerHTML = `
+        <span class="px-3.5 py-2 rounded-xl bg-slate-100 text-slate-600 text-xs sm:text-sm font-medium">
+          เอกสารนี้ไม่ได้ระบุส่งถึงท่านโดยตรง
+        </span>
+      `;
+    }
+  };
+
+  const acknowledgeCurrentDoc = async (docId) => {
+    const doc = state.documents.find(d => d.id === docId);
+    const me = meId();
+    if (!doc || !me || isReadBy(doc, me)) return;
+
+    const stamp = nowStamp();
     doc.acknowledgedUsers.push(me);
-    doc.acknowledgedDetails[me] = ackAt;
+    doc.acknowledgedDetails[me] = stamp;
 
-    addPendingAck(docId, me, ackAt);
-    saveToLocalCache();
-    state.dataSignature = computeSignature();
-    renderCurrentTab();
-    updateSyncIndicator('syncing');
+    queuePendingAck(docId, me, stamp);
+    saveCache();
+    closeDialog('dialog-viewer');
+    renderActiveWorkspace();
 
     try {
-      let supaOk = false;
-      if (supa && navigator.onLine !== false) {
-        try {
-          const { data: cur } = await supa.from('documents').select('acknowledged_users, acknowledged_details').eq('id', docId).maybeSingle();
-          if (cur) {
-            const acks = Array.isArray(cur.acknowledged_users) ? cur.acknowledged_users.slice() : [];
-            const details = (cur.acknowledged_details && typeof cur.acknowledged_details === 'object') ? { ...cur.acknowledged_details } : {};
-            if (!acks.includes(me)) acks.push(me);
-            details[me] = ackAt;
-            const { error: upErr } = await supa.from('documents').update({
-              acknowledged_users: acks,
-              acknowledged_details: details,
-              updated_at: new Date().toISOString()
-            }).eq('id', docId);
-            if (!upErr) supaOk = true;
+      updateSyncUi('syncing');
+      const res = await apiPost('acknowledge', { docId, userId: me, ackAt: stamp });
+      if (res && res.status === 'success') {
+        clearPendingAck(docId, me);
+        if (Array.isArray(res.acknowledgedUsers)) doc.acknowledgedUsers = parseIdList(res.acknowledgedUsers);
+        if (res.acknowledgedDetails) Object.assign(doc.acknowledgedDetails, res.acknowledgedDetails);
+        saveCache();
+        updateSyncUi('ok');
+        showToast(`บันทึกสถานะ "อ่านแล้ว" เรื่อง "${doc.title}" เรียบร้อย`, 'success');
+      } else {
+        throw new Error((res && res.message) || 'บันทึกไม่สำเร็จ');
+      }
+    } catch {
+      updateSyncUi('ok');
+      showToast('บันทึกสถานะไว้ในเครื่องแล้ว ระบบจะซิงค์ขึ้น Google Sheets อัตโนมัติ', 'info');
+    }
+    renderActiveWorkspace();
+  };
+
+  /* ==========================================================================
+     13. WORKSPACE 2: DOCUMENT MANAGEMENT & TRACKING (ADMIN + SUPER ADMIN)
+     ========================================================================== */
+  const renderManageDocsWorkspace = () => {
+    if (!canManageDocs()) return;
+
+    const docs = state.documents;
+    let totalAssign = 0;
+    let totalRead = 0;
+    let incompleteDocs = 0;
+    let overdueDocs = 0;
+
+    docs.forEach(d => {
+      const s = getDocStats(d);
+      totalAssign += s.total;
+      totalRead += s.readCount;
+      if (!s.isComplete) {
+        incompleteDocs += 1;
+        const days = daysUntil(d.endDate);
+        if (days !== null && days < 0) overdueDocs += 1;
+      }
+    });
+
+    const overallRate = totalAssign > 0 ? Math.round((totalRead / totalAssign) * 100) : 0;
+    const completeDocs = docs.length - incompleteDocs;
+
+    const sortSel = $('admin-sort-default-select');
+    if (sortSel) sortSel.value = state.systemSortOrder || 'date-desc';
+
+    $('manage-kpi-grid').innerHTML = `
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+        <span class="block text-xs font-semibold text-slate-500">หนังสือเวียนทั้งหมด</span>
+        <span class="block text-2xl sm:text-3xl font-bold text-slate-900 mt-0.5">${docs.length} <span class="text-sm font-normal text-slate-500">เรื่อง</span></span>
+        <span class="block text-xs text-slate-500 mt-1">อ่านครบทุกท่านแล้ว ${completeDocs} เรื่อง</span>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+        <div class="flex items-baseline justify-between">
+          <span class="text-xs font-semibold text-slate-500">อัตราการอ่านรวมทั้งหน่วยงาน</span>
+          <span class="text-lg font-bold text-brand-700">${overallRate}%</span>
+        </div>
+        <div class="w-full bg-slate-100 rounded-full h-2.5 overflow-hidden my-2">
+          <div class="h-full bg-brand-600 rounded-full transition-all duration-300" style="width: ${overallRate}%"></div>
+        </div>
+        <span class="block text-xs text-slate-500">รับทราบแล้ว ${totalRead} จาก ${totalAssign} รายการมอบหมาย</span>
+      </div>
+
+      <div class="bg-white rounded-2xl border ${incompleteDocs ? 'border-amber-200' : 'border-slate-200'} p-4 shadow-sm">
+        <span class="block text-xs font-semibold text-slate-500">เรื่องที่ยังมีผู้ไม่อ่าน</span>
+        <span class="block text-2xl sm:text-3xl font-bold ${incompleteDocs ? 'text-amber-600' : 'text-emerald-600'} mt-0.5">${incompleteDocs} <span class="text-sm font-normal text-slate-500">เรื่อง</span></span>
+        <span class="block text-xs text-slate-500 mt-1">${incompleteDocs ? 'กำลังติดตามสถานะการอ่าน' : 'ครบถ้วนสมบูรณ์ทุกรายการ'}</span>
+      </div>
+
+      <div class="bg-white rounded-2xl border ${overdueDocs ? 'border-rose-200' : 'border-slate-200'} p-4 shadow-sm">
+        <span class="block text-xs font-semibold text-slate-500">เกินกำหนดและยังอ่านไม่ครบ</span>
+        <span class="block text-2xl sm:text-3xl font-bold ${overdueDocs ? 'text-rose-600' : 'text-slate-900'} mt-0.5">${overdueDocs} <span class="text-sm font-normal text-slate-500">เรื่อง</span></span>
+        <span class="block text-xs text-slate-500 mt-1">บุคลากรทั้งหมด ${state.users.length} คน</span>
+      </div>
+    `;
+
+    $('manage-count-docs').textContent = String(docs.length);
+    $('manage-count-staff').textContent = String(state.users.length);
+
+    const isDocsTab = state.manageSubTab === 'docs';
+    $('manage-subtab-docs').setAttribute('aria-selected', String(isDocsTab));
+    $('manage-subtab-staff').setAttribute('aria-selected', String(!isDocsTab));
+    $('manage-panel-docs').hidden = !isDocsTab;
+    $('manage-panel-staff').hidden = isDocsTab;
+    $('manage-docs-grid-wrap').classList.toggle('hidden', !isDocsTab);
+
+    if (isDocsTab) {
+      renderAdminDocsList();
+    } else {
+      renderStaffTrackingTable();
+    }
+  };
+
+  const renderAdminDocsList = () => {
+    let list = state.documents.slice();
+    const q = ($('manage-doc-search')?.value || '').trim().toLowerCase();
+    const typeVal = $('manage-doc-type-filter')?.value || 'all';
+    const targetVal = $('manage-doc-target-filter')?.value || 'all';
+    const stateVal = $('manage-doc-state-filter')?.value || 'all';
+
+    if (q) {
+      list = list.filter(d =>
+        d.title.toLowerCase().includes(q) ||
+        d.id.toLowerCase().includes(q) ||
+        d.summary.toLowerCase().includes(q) ||
+        d.createdBy.toLowerCase().includes(q)
+      );
+    }
+    if (typeVal !== 'all') list = list.filter(d => d.docType === typeVal);
+    if (targetVal === 'everyone') list = list.filter(d => d.targetType === 'all');
+    if (targetVal === 'specific') list = list.filter(d => d.targetType === 'specific');
+
+    if (stateVal !== 'all') {
+      list = list.filter(d => {
+        const vis = computeCardVisualState(d, 'admin');
+        if (stateVal === 'incomplete') return !vis.stats.isComplete;
+        if (stateVal === 'complete') return vis.stats.isComplete;
+        return vis.stateKey === stateVal;
+      });
+    }
+
+    list = sortDocumentsList(list, 'system');
+
+    const hasFilter = Boolean(q || typeVal !== 'all' || targetVal !== 'all' || stateVal !== 'all');
+    $('manage-doc-reset-btn').classList.toggle('hidden', !hasFilter);
+
+    const grid = $('manage-docs-grid');
+    const empty = $('manage-docs-empty');
+
+    if (list.length === 0) {
+      grid.innerHTML = '';
+      empty.classList.remove('hidden');
+      empty.innerHTML = `
+        <div class="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-3">
+          <div class="w-12 h-12 mx-auto rounded-xl bg-slate-100 text-slate-400 flex items-center justify-center text-xl">
+            <i class="fa-regular fa-folder-open" aria-hidden="true"></i>
+          </div>
+          <h2 class="text-lg font-bold text-slate-900">${hasFilter ? 'ไม่พบหนังสือเวียนตามตัวกรอง' : 'ยังไม่มีหนังสือเวียนในระบบ'}</h2>
+          <p class="text-sm text-slate-500">${hasFilter ? 'ลองล้างตัวกรองเพื่อดูเอกสารทั้งหมด' : 'คลิกปุ่ม "ส่งหนังสือเวียนใหม่" ด้านบนเพื่อเริ่มต้นเวียนเอกสารฉบับแรก'}</p>
+        </div>
+      `;
+      return;
+    }
+
+    empty.classList.add('hidden');
+    empty.innerHTML = '';
+    grid.innerHTML = list.map(renderAdminDocCard).join('');
+  };
+
+  const renderAdminDocCard = (doc) => {
+    const vis = computeCardVisualState(doc, 'admin');
+    const stats = vis.stats;
+    const scopeText = doc.targetType === 'all'
+      ? `ส่งทุกคน (${stats.total} คน)`
+      : `ส่งเฉพาะบุคคล (${stats.total} คน)`;
+
+    return `
+      <article class="doc-card ${vis.glowClass} p-5 sm:p-6 flex flex-col justify-between gap-4">
+        <div class="space-y-3">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-100 text-slate-600">${escapeHtml(doc.id)}</span>
+              <span class="px-2.5 py-0.5 rounded-md text-xs font-semibold bg-brand-50 text-brand-700 border border-brand-100">${escapeHtml(doc.docType)}</span>
+              ${getPriorityBadgeHtml(doc.priority)}
+            </div>
+            <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold border ${vis.badgeClass}">${escapeHtml(vis.badgeText)}</span>
+          </div>
+
+          <h2 class="text-lg sm:text-xl font-bold text-slate-900 leading-snug break-words">${escapeHtml(doc.title)}</h2>
+
+          ${doc.summary ? `
+            <p class="text-sm text-slate-600 bg-slate-50 border border-slate-200/80 rounded-xl px-3.5 py-2 leading-relaxed font-reading line-clamp-2">${escapeHtml(doc.summary)}</p>
+          ` : ''}
+
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs sm:text-sm text-slate-500">
+            <span>ผู้รับ: <strong class="text-slate-700 font-medium">${escapeHtml(scopeText)}</strong></span>
+            <span>ครบกำหนด: <strong class="text-slate-700 font-medium">${escapeHtml(formatThaiDate(doc.endDate))}</strong></span>
+            <span>แนบ: <strong class="text-slate-700 font-medium">${doc.attachments.length} รายการ</strong></span>
+          </div>
+
+          <!-- Per-Document Read Progress Bar -->
+          <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/90 space-y-2">
+            <div class="flex items-center justify-between text-xs sm:text-sm">
+              <span class="font-semibold text-slate-700">อ่านแล้ว ${stats.readCount} / ${stats.total} คน (${stats.percent}%)</span>
+              <span class="${stats.unreadCount ? 'text-rose-600 font-semibold' : 'text-emerald-600 font-semibold'}">
+                ${stats.unreadCount ? `ยังไม่อ่าน ${stats.unreadCount} คน` : 'ครบทุกคนแล้ว'}
+              </span>
+            </div>
+            <div class="w-full bg-slate-200 rounded-full h-2 overflow-hidden">
+              <div class="h-full rounded-full transition-all duration-300 ${stats.isComplete ? 'bg-emerald-500' : 'bg-brand-600'}" style="width: ${stats.percent}%"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+          <button type="button" data-admin-doc="track" data-id="${escapeHtml(doc.id)}"
+            class="px-3.5 py-2 rounded-xl bg-brand-50 hover:bg-brand-100 text-brand-800 border border-brand-200 text-sm font-semibold inline-flex items-center gap-1.5 transition cursor-pointer">
+            <i class="fa-solid fa-users" aria-hidden="true"></i>
+            <span>ดูรายชื่อคนอ่าน / ยังไม่อ่าน</span>
+          </button>
+
+          <div class="flex items-center gap-1.5">
+            <button type="button" data-admin-doc="view" data-id="${escapeHtml(doc.id)}"
+              class="px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-sm font-medium cursor-pointer" title="เปิดดูไฟล์เอกสาร">
+              <i class="fa-regular fa-eye mr-1" aria-hidden="true"></i>ดูไฟล์
+            </button>
+            <button type="button" data-admin-doc="edit" data-id="${escapeHtml(doc.id)}"
+              class="px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-sm font-medium cursor-pointer" title="แก้ไขรายละเอียดหรือผู้รับ">
+              <i class="fa-regular fa-pen-to-square mr-1" aria-hidden="true"></i>แก้ไข
+            </button>
+            <button type="button" data-admin-doc="delete" data-id="${escapeHtml(doc.id)}"
+              class="px-3 py-2 rounded-xl border border-rose-200 hover:bg-rose-50 text-rose-600 text-sm font-medium cursor-pointer" title="ลบหนังสือเวียน">
+              <i class="fa-regular fa-trash-can" aria-hidden="true"></i>
+            </button>
+          </div>
+        </div>
+      </article>
+    `;
+  };
+
+  /* --- Sub-view B: Per-Person Reading Progress Table --- */
+  const getPersonReadingSummary = (userId) => {
+    const assigned = state.documents.filter(d => isAssignedTo(d, userId));
+    const read = assigned.filter(d => isReadBy(d, userId));
+    const unread = assigned.filter(d => !isReadBy(d, userId));
+    const overdue = unread.filter(d => {
+      const days = daysUntil(d.endDate);
+      return days !== null && days < 0;
+    });
+    const total = assigned.length;
+    const rate = total > 0 ? Math.round((read.length / total) * 100) : 100;
+    return { assigned, read, unread, overdue, total, rate };
+  };
+
+  const populateDepartmentSelect = (selectId, firstLabel) => {
+    const sel = $(selectId);
+    if (!sel) return;
+    const prev = sel.value;
+    const depts = Array.from(new Set(state.users.map(u => u.department || 'ไม่ระบุ'))).sort((a, b) => a.localeCompare(b, 'th'));
+    sel.innerHTML = `<option value="all">${escapeHtml(firstLabel)}</option>` +
+      depts.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join('');
+    if (depts.includes(prev)) sel.value = prev;
+  };
+
+  const renderStaffTrackingTable = () => {
+    populateDepartmentSelect('staff-track-dept-filter', 'ทุกกลุ่มงาน / ตำแหน่ง');
+
+    const q = ($('staff-track-search')?.value || '').trim().toLowerCase();
+    const deptVal = $('staff-track-dept-filter')?.value || 'all';
+    const statusVal = $('staff-track-status-filter')?.value || 'all';
+    const sortVal = $('staff-track-sort')?.value || 'unread-desc';
+
+    let rows = state.users.map(u => ({
+      user: u,
+      summary: getPersonReadingSummary(u.id)
+    }));
+
+    if (q) {
+      rows = rows.filter(({ user }) =>
+        user.name.toLowerCase().includes(q) ||
+        user.id.toLowerCase().includes(q) ||
+        user.department.toLowerCase().includes(q)
+      );
+    }
+    if (deptVal !== 'all') {
+      rows = rows.filter(({ user }) => user.department === deptVal);
+    }
+    if (statusVal === 'has-unread') {
+      rows = rows.filter(({ summary }) => summary.unread.length > 0);
+    } else if (statusVal === 'has-overdue') {
+      rows = rows.filter(({ summary }) => summary.overdue.length > 0);
+    } else if (statusVal === 'all-read') {
+      rows = rows.filter(({ summary }) => summary.unread.length === 0);
+    }
+
+    rows.sort((a, b) => {
+      if (sortVal === 'rate-asc') {
+        return a.summary.rate - b.summary.rate || b.summary.unread.length - a.summary.unread.length;
+      }
+      if (sortVal === 'name-asc') {
+        return a.user.name.localeCompare(b.user.name, 'th');
+      }
+      return b.summary.unread.length - a.summary.unread.length || a.user.name.localeCompare(b.user.name, 'th');
+    });
+
+    const tbody = $('staff-track-tbody');
+    if (rows.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="7" class="text-center py-10 text-slate-500 text-sm">ไม่พบรายชื่อบุคลากรตามเงื่อนไขที่เลือก</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = rows.map(({ user, summary }) => `
+      <tr>
+        <th scope="row" class="font-semibold text-slate-900">
+          <div>${escapeHtml(user.name)}</div>
+          <div class="text-xs font-normal text-slate-500">รหัส ${escapeHtml(user.id)}</div>
+        </th>
+        <td data-label="กลุ่มงาน" class="text-sm text-slate-600">${escapeHtml(user.department)}</td>
+        <td data-label="ได้รับมอบหมาย" class="text-center font-medium text-slate-700">${summary.total}</td>
+        <td data-label="อ่านแล้ว" class="text-center font-semibold text-emerald-700">${summary.read.length}</td>
+        <td data-label="ยังไม่อ่าน" class="text-center">
+          ${summary.unread.length === 0
+            ? '<span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">ครบแล้ว</span>'
+            : `<span class="px-2.5 py-0.5 rounded-full text-xs font-semibold ${summary.overdue.length ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}">${summary.unread.length} เรื่อง${summary.overdue.length ? ` (เกินกำหนด ${summary.overdue.length})` : ''}</span>`
           }
-        } catch (sErr) {
-          console.warn('Supabase ack error:', sErr);
+        </td>
+        <td data-label="อัตราการอ่าน">
+          <div class="flex items-center gap-2 min-w-[120px]">
+            <div class="flex-1 bg-slate-100 rounded-full h-2 overflow-hidden">
+              <div class="h-full rounded-full ${summary.rate === 100 ? 'bg-emerald-500' : 'bg-brand-600'}" style="width: ${summary.rate}%"></div>
+            </div>
+            <span class="text-xs font-semibold text-slate-700 w-9 text-right">${summary.rate}%</span>
+          </div>
+        </td>
+        <td data-label="ตรวจสอบ" class="text-right">
+          <button type="button" data-open-person-track="${escapeHtml(user.id)}"
+            class="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer min-h-0">
+            ดูรายละเอียด
+          </button>
+        </td>
+      </tr>
+    `).join('');
+  };
+
+  /* ==========================================================================
+     14. CREATE & EDIT DOCUMENT MODAL (Multi-File + External Links + Anti-Duplicate)
+     ========================================================================== */
+  const openDocEditorModal = (mode = 'create', docId = '') => {
+    if (!canManageDocs()) return;
+    const form = $('doc-editor-form');
+    if (form) form.reset();
+
+    state.editingDocId = mode === 'edit' ? docId : '';
+    const existing = mode === 'edit' ? state.documents.find(d => d.id === docId) : null;
+
+    $('doc-form-id').value = existing ? existing.id : '';
+    $('doc-form-heading').textContent = existing ? `แก้ไขหนังสือเวียน (${existing.id})` : 'ส่งหนังสือเวียนใหม่';
+    $('doc-form-subheading').textContent = existing
+      ? 'แก้ไขข้อมูล ไฟล์แนบ หรือผู้รับ โดยประวัติผู้ที่กดรับทราบไปแล้วจะไม่สูญหาย'
+      : 'อัปโหลดไฟล์หรือวางลิงก์เอกสาร และเลือกผู้รับในหน่วยงาน';
+    $('doc-save-submit-text').textContent = existing ? 'บันทึกการแก้ไข' : 'บันทึกและส่งหนังสือเวียน';
+
+    $('ext-link-name').value = '';
+    $('ext-link-url').value = '';
+    $('recipient-search-input').value = '';
+
+    const today = new Date();
+    if (existing) {
+      $('doc-form-title').value = existing.title;
+      $('doc-form-type').value = existing.docType;
+      $('doc-form-summary').value = existing.summary || '';
+      $('doc-form-start-date').value = existing.startDate || toYMD(today);
+      $('doc-form-end-date').value = existing.endDate || '';
+
+      document.querySelectorAll('input[name="docPriority"]').forEach(r => {
+        r.checked = r.value === existing.priority;
+      });
+
+      state.draftAttachments = existing.attachments.map(a => ({ ...a }));
+
+      const isSpec = existing.targetType === 'specific';
+      document.querySelectorAll('input[name="docTargetType"]').forEach(r => {
+        r.checked = r.value === (isSpec ? 'specific' : 'all');
+      });
+      state.selectedRecipientIds = new Set(
+        isSpec ? existing.targetUsers : state.users.map(u => u.id)
+      );
+      $('specific-recipients-panel').classList.toggle('hidden', !isSpec);
+    } else {
+      $('doc-form-type').value = 'หนังสือเวียน';
+      $('doc-form-start-date').value = toYMD(today);
+      const nextWeek = new Date(today);
+      nextWeek.setDate(today.getDate() + 7);
+      $('doc-form-end-date').value = toYMD(nextWeek);
+
+      document.querySelectorAll('input[name="docPriority"]').forEach(r => { r.checked = r.value === 'ปกติ'; });
+      document.querySelectorAll('input[name="docTargetType"]').forEach(r => { r.checked = r.value === 'all'; });
+      $('specific-recipients-panel').classList.add('hidden');
+
+      state.draftAttachments = [];
+      state.selectedRecipientIds = new Set(state.users.map(u => u.id));
+    }
+
+    $('target-all-count-hint').textContent = `(${state.users.length} คน)`;
+    updateDocFormDateHints();
+    renderDraftAttachments();
+    renderRecipientSelector();
+    setDocSaveBusy(false);
+
+    openDialog('dialog-doc-form');
+  };
+
+  const updateDocFormDateHints = () => {
+    const sVal = $('doc-form-start-date').value;
+    const eVal = $('doc-form-end-date').value;
+    $('doc-start-thai').textContent = sVal ? formatThaiDate(sVal) : '-';
+    if (eVal) {
+      const d = daysUntil(eVal);
+      $('doc-end-thai').textContent = `${formatThaiDate(eVal)}${d !== null && d >= 0 ? ` (อีก ${d} วัน)` : ''}`;
+    } else {
+      $('doc-end-thai').textContent = 'ไม่กำหนดวันสิ้นสุด (แจ้งเพื่อทราบทั่วไป)';
+    }
+    if (sVal) $('doc-form-end-date').min = sVal;
+  };
+
+  const addFilesToDraft = (fileList) => {
+    const files = Array.from(fileList || []);
+    files.forEach(file => {
+      const validType = file.type === 'application/pdf' || /^image\//i.test(file.type) || /\.(pdf|png|jpe?g|webp|gif)$/i.test(file.name);
+      if (!validType) {
+        showToast(`ไฟล์ "${file.name}" ไม่ใช่ PDF หรือรูปภาพ`, 'warning');
+        return;
+      }
+      if (file.size > CONFIG.MAX_FILE_MB * 1024 * 1024) {
+        showToast(`ไฟล์ "${file.name}" เกิน ${CONFIG.MAX_FILE_MB} MB — แนะนำให้อัปโหลดขึ้น Drive แล้ววางลิงก์แทน`, 'warning');
+        return;
+      }
+      state.draftAttachments.push({
+        id: `local_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        name: file.name,
+        url: '',
+        mimeType: file.type || 'application/pdf',
+        size: file.size,
+        kind: 'local-file',
+        file
+      });
+
+      const titleInput = $('doc-form-title');
+      if (titleInput && !titleInput.value.trim()) {
+        const autoTitle = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
+        titleInput.value = autoTitle;
+        $('doc-form-type').value = inferDocType(autoTitle);
+      }
+    });
+    renderDraftAttachments();
+  };
+
+  const addExternalLinkToDraft = () => {
+    const nameInput = $('ext-link-name');
+    const urlInput = $('ext-link-url');
+    const rawUrl = (urlInput.value || '').trim();
+    const rawName = (nameInput.value || '').trim();
+
+    if (!rawUrl) {
+      showToast('กรุณาวางลิงก์ URL (เช่น https://drive.google.com/...)', 'warning');
+      urlInput.focus();
+      return;
+    }
+    if (!/^https?:\/\//i.test(rawUrl)) {
+      showToast('ลิงก์ต้องขึ้นต้นด้วย http:// หรือ https://', 'warning');
+      urlInput.focus();
+      return;
+    }
+
+    state.draftAttachments.push({
+      id: `link_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      name: rawName || `ลิงก์เอกสารแนบ ${state.draftAttachments.length + 1}`,
+      url: rawUrl,
+      driveFileId: '',
+      mimeType: '',
+      size: 0,
+      kind: 'link'
+    });
+
+    nameInput.value = '';
+    urlInput.value = '';
+    renderDraftAttachments();
+  };
+
+  const renderDraftAttachments = () => {
+    const wrap = $('attachments-list');
+    if (!wrap) return;
+    if (state.draftAttachments.length === 0) {
+      wrap.innerHTML = `<div class="text-xs text-slate-500 py-1">ยังไม่ได้เลือกไฟล์หรือเพิ่มลิงก์แนบ</div>`;
+      return;
+    }
+
+    wrap.innerHTML = state.draftAttachments.map((att, idx) => {
+      const isLink = att.kind === 'link';
+      const isNewFile = att.kind === 'local-file';
+      const sub = isLink
+        ? att.url
+        : `${isNewFile ? 'พร้อมอัปโหลดขึ้น Drive' : 'อยู่บน Google Drive แล้ว'}${att.size ? ` • ${formatBytes(att.size)}` : ''}`;
+      const icon = isLink ? 'fa-link text-brand-600' : (/^image\//i.test(att.mimeType) ? 'fa-file-image text-sky-600' : 'fa-file-pdf text-rose-600');
+
+      return `
+        <div class="flex items-center justify-between gap-3 px-3.5 py-2.5 bg-white rounded-xl border border-slate-200">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <i class="fa-solid ${icon} text-base shrink-0" aria-hidden="true"></i>
+            <div class="min-w-0">
+              <div class="text-sm font-semibold text-slate-800 truncate">${escapeHtml(att.name)}</div>
+              <div class="text-xs text-slate-500 truncate">${escapeHtml(sub)}</div>
+            </div>
+          </div>
+          <button type="button" data-remove-att="${idx}" aria-label="ลบรายการแนบ ${escapeHtml(att.name)}"
+            class="text-slate-400 hover:text-rose-600 p-1.5 rounded-lg cursor-pointer min-h-0 shrink-0">
+            <i class="fa-solid fa-trash-can text-sm" aria-hidden="true"></i>
+          </button>
+        </div>
+      `;
+    }).join('');
+  };
+
+  const renderRecipientSelector = () => {
+    const q = ($('recipient-search-input')?.value || '').trim().toLowerCase();
+    const sortedUsers = state.users.slice().sort((a, b) =>
+      a.department.localeCompare(b.department, 'th') || a.name.localeCompare(b.name, 'th')
+    );
+
+    const visible = q
+      ? sortedUsers.filter(u => u.name.toLowerCase().includes(q) || u.id.toLowerCase().includes(q) || u.department.toLowerCase().includes(q))
+      : sortedUsers;
+
+    $('recipient-users-grid').innerHTML = visible.length === 0
+      ? '<div class="col-span-full text-center text-xs text-slate-400 py-4">ไม่พบรายชื่อที่ค้นหา</div>'
+      : visible.map(u => {
+          const checked = state.selectedRecipientIds.has(u.id);
+          return `
+            <label class="flex items-center gap-2.5 p-2.5 rounded-lg border cursor-pointer transition ${checked ? 'bg-brand-50/70 border-brand-300' : 'bg-white border-slate-200 hover:bg-slate-50'}">
+              <input type="checkbox" class="recipient-cb w-4 h-4 shrink-0" value="${escapeHtml(u.id)}" ${checked ? 'checked' : ''} />
+              <span class="min-w-0 text-xs sm:text-sm leading-tight">
+                <span class="block font-semibold text-slate-900 truncate">${escapeHtml(u.name)}</span>
+                <span class="block text-xs text-slate-500 truncate">${escapeHtml(u.department)}</span>
+              </span>
+            </label>
+          `;
+        }).join('');
+
+    // Render Dept Quick Chips
+    const depts = Array.from(new Set(state.users.map(u => u.department || 'ไม่ระบุ'))).sort((a, b) => a.localeCompare(b, 'th'));
+    $('recipient-dept-chips').innerHTML = depts.map(dept => {
+      const ids = state.users.filter(u => u.department === dept).map(u => u.id);
+      const selCount = ids.filter(id => state.selectedRecipientIds.has(id)).length;
+      const cls = selCount === ids.length ? 'is-full' : selCount > 0 ? 'is-partial' : '';
+      return `
+        <button type="button" data-dept-chip="${escapeHtml(dept)}" class="dept-filter-chip ${cls}">
+          <span>${escapeHtml(dept)}</span>
+          <span class="text-xs opacity-75">(${selCount}/${ids.length})</span>
+        </button>
+      `;
+    }).join('');
+
+    $('recipient-count-label').textContent = `เลือกผู้รับแล้ว ${state.selectedRecipientIds.size} จาก ${state.users.length} คน`;
+  };
+
+  const setDocSaveBusy = (busy, statusText = '', progressPercent = 25) => {
+    const wrap = $('doc-save-progress-wrap');
+    const txt = $('doc-save-progress-text');
+    const bar = $('doc-save-progress-bar');
+    const submitBtn = $('doc-save-submit-btn');
+    const cancelBtn = $('doc-save-cancel-btn');
+
+    if (busy) state.busyDialogs.add('dialog-doc-form');
+    else state.busyDialogs.delete('dialog-doc-form');
+
+    if (wrap) wrap.classList.toggle('hidden', !busy);
+    if (txt && statusText) txt.textContent = statusText;
+    if (bar) bar.style.width = `${progressPercent}%`;
+    if (submitBtn) submitBtn.disabled = busy;
+    if (cancelBtn) cancelBtn.disabled = busy;
+  };
+
+  const handleSaveDocumentSubmit = async (e) => {
+    e.preventDefault();
+    if (state.busyDialogs.has('dialog-doc-form')) return;
+
+    const title = ($('doc-form-title').value || '').trim();
+    const docType = $('doc-form-type').value || 'หนังสือเวียน';
+    const summary = ($('doc-form-summary').value || '').trim();
+    const priority = (document.querySelector('input[name="docPriority"]:checked') || {}).value || 'ปกติ';
+    const startDate = $('doc-form-start-date').value || '';
+    const endDate = $('doc-form-end-date').value || '';
+    const targetType = (document.querySelector('input[name="docTargetType"]:checked') || {}).value || 'all';
+    const isEdit = Boolean(state.editingDocId);
+
+    if (!title) {
+      showToast('กรุณาระบุชื่อเรื่องหนังสือเวียน', 'warning');
+      $('doc-form-title').focus();
+      return;
+    }
+    if (!startDate) {
+      showToast('กรุณาระบุวันที่เริ่มเวียน', 'warning');
+      $('doc-form-start-date').focus();
+      return;
+    }
+    if (endDate && endDate < startDate) {
+      showToast('วันครบกำหนดต้องไม่ก่อนวันที่เริ่มเวียน', 'warning');
+      $('doc-form-end-date').focus();
+      return;
+    }
+    if (state.draftAttachments.length === 0) {
+      showToast('กรุณาแนบไฟล์หรือเพิ่มลิงก์เอกสารอย่างน้อย 1 รายการ', 'warning');
+      return;
+    }
+
+    const targetUsers = targetType === 'specific' ? Array.from(state.selectedRecipientIds) : [];
+    if (targetType === 'specific' && targetUsers.length === 0) {
+      showToast('กรุณาเลือกผู้รับอย่างน้อย 1 คน', 'warning');
+      return;
+    }
+
+    const clientRef = `cref_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const uploadedAttachments = [];
+    const localFilesToUpload = state.draftAttachments.filter(a => a.kind === 'local-file');
+    let uploadedIndex = 0;
+
+    try {
+      setDocSaveBusy(true, 'กำลังเตรียมข้อมูลเอกสาร...', 15);
+
+      // 1. อัปโหลดไฟล์ใหม่ทีละไฟล์ (ป้องกัน Payload ใหญ่เกินไปและแสดงความคืบหน้าจริง)
+      for (const item of state.draftAttachments) {
+        if (item.kind !== 'local-file') {
+          uploadedAttachments.push({
+            id: item.id,
+            name: item.name,
+            url: item.url,
+            driveFileId: item.driveFileId || '',
+            mimeType: item.mimeType || '',
+            size: item.size || 0,
+            kind: item.kind
+          });
+          continue;
+        }
+
+        uploadedIndex += 1;
+        const pct = Math.round(15 + (uploadedIndex / (localFilesToUpload.length + 1)) * 65);
+        setDocSaveBusy(true, `กำลังอัปโหลดไฟล์ ${uploadedIndex}/${localFilesToUpload.length}: ${item.name}...`, pct);
+
+        const base64 = await fileToDataUrl(item.file);
+        const upRes = await apiPost('uploadFile', {
+          data: {
+            fileName: item.name,
+            fileMime: item.mimeType || item.file.type || 'application/pdf',
+            fileSize: item.file.size,
+            fileBase64: base64
+          }
+        }, { timeout: CONFIG.UPLOAD_TIMEOUT_MS });
+
+        if (upRes && upRes.status === 'success' && upRes.attachment) {
+          uploadedAttachments.push(upRes.attachment);
+        } else if (upRes && /ไม่พบ Action/i.test(String(upRes.message || ''))) {
+          // รองรับกรณีผู้ใช้ยังไม่ได้อัปเดต Apps Script เป็น v4.0
+          const legacyRes = await apiPost('addDocument', {
+            data: {
+              title, docType, priority, startDate, endDate, targetType, targetUsers,
+              targetAudience: targetType === 'all' ? 'All' : targetUsers.join(','),
+              fileName: item.name, fileMime: item.mimeType, fileBase64: base64
+            }
+          }, { timeout: CONFIG.UPLOAD_TIMEOUT_MS });
+          if (legacyRes && legacyRes.status === 'success') {
+            setDocSaveBusy(false);
+            closeDialog('dialog-doc-form', { force: true });
+            await syncWithServer({ force: true });
+            showToast(`ส่งหนังสือเวียน "${title}" เรียบร้อยแล้ว`, 'success');
+            return;
+          }
+          throw new Error((legacyRes && legacyRes.message) || 'อัปโหลดไม่สำเร็จ');
+        } else {
+          throw new Error((upRes && upRes.message) || `อัปโหลดไฟล์ "${item.name}" ไม่สำเร็จ`);
         }
       }
 
-      // ส่งซิงค์ Apps Script / Sheet เป็นแบ็กอัป
-      let r = null;
+      // 2. บันทึกข้อมูลเมตาของเอกสารลง Google Sheets
+      setDocSaveBusy(true, 'กำลังบันทึกรายการลงฐานข้อมูล Google Sheets...', 90);
+
+      let saveRes = null;
       try {
-        r = await apiPost('acknowledge', { docId, userId: me, ackAt });
-      } catch (gasErr) {
-        // GAS sync
+        saveRes = await apiPost('saveDocument', {
+          data: {
+            mode: isEdit ? 'edit' : 'create',
+            id: isEdit ? state.editingDocId : '',
+            clientRef,
+            title,
+            docType,
+            priority,
+            summary,
+            startDate,
+            endDate,
+            targetType,
+            targetUsers,
+            attachments: uploadedAttachments
+          }
+        }, { timeout: CONFIG.REQUEST_TIMEOUT_MS });
+      } catch (postErr) {
+        // แก้บัค Google Apps Script 302 Redirect Timeout:
+        // หากบันทึกใน Sheet สำเร็จแล้วแต่เบราว์เซอร์อ่าน Redirect ไม่ได้ ให้ซิงค์เช็คข้อมูลจริงก่อนแจ้ง Error!
+        if (postErr.network) {
+          setDocSaveBusy(true, 'กำลังตรวจสอบสถานะการบันทึกจาก Google Sheets...', 95);
+          await new Promise(r => setTimeout(r, 1500));
+          await syncWithServer({ force: true });
+          const verified = state.documents.find(d =>
+            (isEdit && d.id === state.editingDocId && d.title === title) ||
+            (!isEdit && (d.clientRef === clientRef || (d.title === title && d.startDate === startDate)))
+          );
+          if (verified) {
+            setDocSaveBusy(false);
+            closeDialog('dialog-doc-form', { force: true });
+            renderActiveWorkspace();
+            showToast(`${isEdit ? 'แก้ไข' : 'ส่ง'}หนังสือเวียน "${title}" สำเร็จเรียบร้อยแล้ว`, 'success');
+            return;
+          }
+        }
+        throw postErr;
       }
 
-      if (supaOk || isSuccess(r)) {
-        removePendingAck(docId, me);
-        showToast(`บันทึกการรับทราบ "${doc.title}" เรียบร้อยแล้ว`, 'success', 5000);
-      } else {
-        showToast(`บันทึกการรับทราบไว้ในเครื่องแล้ว ระบบจะส่งให้อัตโนมัติเมื่อเชื่อมต่อเซิร์ฟเวอร์`, 'info', 5000);
+      if (!saveRes || saveRes.status !== 'success') {
+        throw new Error((saveRes && saveRes.message) || 'บันทึกหนังสือเวียนไม่สำเร็จ');
       }
-    } catch {
-      showToast('บันทึกการรับทราบไว้ในเครื่องแล้ว ระบบจะส่งข้อมูลให้อัตโนมัติเมื่อเชื่อมต่ออินเทอร์เน็ตได้', 'warning', 7000);
+
+      if (saveRes.doc) {
+        const normalized = normalizeDoc(saveRes.doc);
+        const idx = state.documents.findIndex(d => d.id === normalized.id);
+        if (idx >= 0) state.documents[idx] = normalized;
+        else state.documents.unshift(normalized);
+        saveCache();
+      } else {
+        await syncWithServer({ force: true });
+      }
+
+      setDocSaveBusy(false);
+      closeDialog('dialog-doc-form', { force: true });
+      renderActiveWorkspace();
+      showToast(`${isEdit ? 'บันทึกการแก้ไข' : 'ส่งหนังสือเวียน'} "${title}" เรียบร้อยแล้ว`, 'success');
+    } catch (err) {
+      setDocSaveBusy(false);
+      showToast(err.message || 'เกิดข้อผิดพลาดระหว่างบันทึกเอกสาร', 'error');
     }
-    renderCurrentTab();
-    updateSyncIndicator(state.lastSyncOkAt ? 'success' : 'error');
   };
 
-  const deleteDocument = async (docId) => {
+  const handleDeleteDocument = async (docId) => {
     const doc = state.documents.find(d => d.id === docId);
-    if (!doc || !isCurrentAdmin()) return;
+    if (!doc || !canManageDocs()) return;
 
     const stats = getDocStats(doc);
-    const ok = await confirmDialog({
-      title: 'ยืนยันการลบเอกสาร',
-      message: `"${doc.title}"\n\nรับทราบแล้ว ${stats.ackCount}/${stats.total} คน\nเมื่อลบแล้ว เอกสารและไฟล์แนบจะหายไปจากหน้าจอของบุคลากรทุกคน และไม่สามารถกู้คืนได้`,
-      confirmText: 'ลบเอกสาร',
+    const ok = await confirmModal({
+      title: 'ยืนยันการลบหนังสือเวียน',
+      message: `ต้องการลบเรื่อง "${doc.title}" (${doc.id}) หรือไม่?\n\nปัจจุบันมีผู้รับทราบแล้ว ${stats.readCount}/${stats.total} คน การลบจะนำเอกสารออกจากหน้าจอทุกคนและย้ายไฟล์ใน Drive ลงถังขยะ`,
+      confirmText: 'ลบหนังสือเวียน',
       tone: 'danger'
     });
     if (!ok) return;
 
-    const index = state.documents.indexOf(doc);
-    addDeletedDocId(docId);
+    const backup = state.documents.slice();
     state.documents = state.documents.filter(d => d.id !== docId);
-    state.localFiles.delete(docId);
-    saveToLocalCache();
-    renderCurrentTab();
+    saveCache();
+    renderActiveWorkspace();
 
     try {
-      if (supa && navigator.onLine !== false) {
-        try {
-          await supa.from('documents').delete().eq('id', docId);
-        } catch (sErr) {
-          console.warn('Supabase delete doc warning:', sErr);
-        }
+      const res = await apiPost('deleteDocument', { docId });
+      if (!res || res.status !== 'success') {
+        throw new Error((res && res.message) || 'ลบไม่สำเร็จ');
       }
-      try {
-        await apiPost('deleteDocument', { docId });
-      } catch (gasErr) {
-        // GAS delete
-      }
-      showToast(`ลบเอกสาร "${doc.title}" เรียบร้อยแล้ว`, 'success');
-      return;
+      showToast(`ลบหนังสือเวียน "${doc.title}" เรียบร้อยแล้ว`, 'success');
     } catch (err) {
-      removeDeletedDocId(docId);
-      state.documents.splice(Math.max(0, index), 0, doc);
-      saveToLocalCache();
-      renderCurrentTab();
+      state.documents = backup;
+      saveCache();
+      renderActiveWorkspace();
       showToast(`ไม่สามารถลบเอกสารได้: ${err.message}`, 'error');
     }
   };
 
-  /* ==========================================================================
-     11. RENDER: PERSONNEL MANAGEMENT TAB (ADMIN REAL-TIME TWO-WAY SYNC)
-     ========================================================================== */
-  const getUserPendingInfo = (userId) => {
-    const pending = state.documents.filter(d => isAssignedTo(d, userId) && !isAckedBy(d, userId));
-    const overdue = pending.filter(d => { const x = daysUntil(d.endDate); return x !== null && x < 0; });
-    return { pending, overdue };
+  const handleDefaultSortChange = async (newSort) => {
+    if (!canManageDocs()) return;
+    const prev = state.systemSortOrder;
+    state.systemSortOrder = newSort;
+    saveCache();
+    renderActiveWorkspace();
+
+    try {
+      const res = await apiPost('updateSystemConfig', { data: { documentSortOrder: newSort } });
+      if (!res || res.status !== 'success') throw new Error((res && res.message) || 'บันทึกไม่สำเร็จ');
+      showToast('บันทึกค่าเริ่มต้นการเรียงลำดับเรียบร้อยแล้ว', 'success', 2800);
+    } catch (err) {
+      state.systemSortOrder = prev;
+      saveCache();
+      renderActiveWorkspace();
+      showToast(`ไม่สามารถเปลี่ยนการเรียงลำดับได้: ${err.message}`, 'error');
+    }
   };
 
-  const renderPersonnelManagement = () => {
-    const tableBody = $('users-table-body');
-    const searchInput = $('user-search-input');
-    const deptFilter = $('user-dept-filter');
-    const roleFilter = $('user-role-filter');
-    if (!tableBody) return;
+  /* ==========================================================================
+     15. TRACKING DIALOGS (Per-Document & Per-Person) + CSV EXPORT
+     ========================================================================== */
+  const openDocTrackingDialog = (docId) => {
+    const doc = state.documents.find(d => d.id === docId);
+    if (!doc) return;
+    state.trackingDocId = docId;
+    const stats = getDocStats(doc);
+    state.docTrackTab = stats.unreadCount > 0 ? 'unread' : 'read';
+    $('doc-track-search').value = '';
+    renderDocTrackingDialog();
+    openDialog('dialog-doc-tracking');
+  };
 
-    $('badge-user-count').textContent = state.users.length;
+  const renderDocTrackingDialog = () => {
+    const doc = state.documents.find(d => d.id === state.trackingDocId);
+    if (!doc) return;
 
-    // Populate Department Filter options only when the list changes (ไม่รบกวนขณะผู้ใช้กำลังเลือก)
-    const departments = Array.from(new Set(state.users.map(u => u.department || 'ไม่ระบุ'))).sort((a, b) => a.localeCompare(b, 'th'));
-    const key = departments.join('|');
-    if (key !== state.deptOptionsKey) {
-      const current = deptFilter.value;
-      deptFilter.innerHTML = '<option value="all">แผนกทั้งหมด</option>' +
-        departments.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join('');
-      deptFilter.value = departments.includes(current) ? current : 'all';
-      state.deptOptionsKey = key;
+    const stats = getDocStats(doc);
+    const resolveUser = (id) => state.users.find(u => normId(u.id) === normId(id)) || { id, name: `รหัส ${id}`, department: 'ไม่ระบุ' };
+
+    const unreadUsers = stats.unreadIds.map(resolveUser)
+      .sort((a, b) => a.department.localeCompare(b.department, 'th') || a.name.localeCompare(b.name, 'th'));
+
+    const readUsers = stats.readIds.map(id => ({
+      ...resolveUser(id),
+      ackTime: getReadTimestamp(doc, id)
+    })).sort((a, b) => toTimestamp(b.ackTime) - toTimestamp(a.ackTime));
+
+    $('doc-track-title').textContent = doc.title;
+    $('doc-track-subtitle').textContent = `${doc.id} • ครบกำหนด ${formatThaiDate(doc.endDate)}`;
+    $('doc-track-stat-total').textContent = String(stats.total);
+    $('doc-track-stat-read').textContent = `${stats.readCount} (${stats.percent}%)`;
+    $('doc-track-stat-unread').textContent = String(stats.unreadCount);
+    $('doc-track-badge-unread').textContent = String(unreadUsers.length);
+    $('doc-track-badge-read').textContent = String(readUsers.length);
+
+    $('doc-track-tab-unread').setAttribute('aria-selected', String(state.docTrackTab === 'unread'));
+    $('doc-track-tab-read').setAttribute('aria-selected', String(state.docTrackTab === 'read'));
+
+    const q = ($('doc-track-search')?.value || '').trim().toLowerCase();
+    const activeList = (state.docTrackTab === 'unread' ? unreadUsers : readUsers).filter(u =>
+      !q || u.name.toLowerCase().includes(q) || u.id.toLowerCase().includes(q) || u.department.toLowerCase().includes(q)
+    );
+
+    const container = $('doc-track-list');
+    if (activeList.length === 0) {
+      container.innerHTML = `<div class="text-center py-8 text-sm text-slate-500">${
+        q ? 'ไม่พบรายชื่อที่ค้นหา' : (state.docTrackTab === 'unread' ? 'ยอดเยี่ยม! บุคลากรทุกคนอ่านครบ 100% แล้ว' : 'ยังไม่มีผู้กดรับทราบเอกสารนี้')
+      }</div>`;
+      return;
     }
 
-    let filteredUsers = [...state.users];
-    const term = searchInput ? searchInput.value.trim().toLowerCase() : '';
-    if (term) {
-      filteredUsers = filteredUsers.filter(u =>
-        u.id.toLowerCase().includes(term) ||
-        u.name.toLowerCase().includes(term) ||
-        (u.department || '').toLowerCase().includes(term) ||
-        (u.email || '').toLowerCase().includes(term)
+    container.innerHTML = activeList.map(u => `
+      <div class="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white">
+        <div class="min-w-0">
+          <div class="text-sm font-semibold text-slate-900 truncate">${escapeHtml(u.name)}</div>
+          <div class="text-xs text-slate-500 truncate">${escapeHtml(u.department)} • รหัส ${escapeHtml(u.id)}</div>
+        </div>
+        ${state.docTrackTab === 'unread'
+          ? '<span class="px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200 shrink-0">ยังไม่อ่าน</span>'
+          : `<div class="text-right shrink-0">
+               <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">อ่านแล้ว</span>
+               <div class="text-[11px] text-slate-500 mt-0.5">${u.ackTime ? escapeHtml(formatThaiDateTime(u.ackTime)) : '-'}</div>
+             </div>`
+        }
+      </div>
+    `).join('');
+  };
+
+  const openPersonTrackingDialog = (userId) => {
+    const user = state.users.find(u => normId(u.id) === normId(userId));
+    if (!user) return;
+    state.trackingPersonId = user.id;
+    const summary = getPersonReadingSummary(user.id);
+    state.personTrackTab = summary.unread.length > 0 ? 'unread' : 'read';
+    renderPersonTrackingDialog();
+    openDialog('dialog-person-tracking');
+  };
+
+  const renderPersonTrackingDialog = () => {
+    const user = state.users.find(u => normId(u.id) === normId(state.trackingPersonId));
+    if (!user) return;
+    const summary = getPersonReadingSummary(user.id);
+
+    $('person-track-title').textContent = user.name;
+    $('person-track-subtitle').textContent = `รหัส ${user.id} • ${user.department} • อัตราการอ่าน ${summary.rate}%`;
+    $('person-track-stat-total').textContent = String(summary.total);
+    $('person-track-stat-read').textContent = String(summary.read.length);
+    $('person-track-stat-unread').textContent = String(summary.unread.length);
+    $('person-track-badge-unread').textContent = String(summary.unread.length);
+    $('person-track-badge-read').textContent = String(summary.read.length);
+
+    $('person-track-tab-unread').setAttribute('aria-selected', String(state.personTrackTab === 'unread'));
+    $('person-track-tab-read').setAttribute('aria-selected', String(state.personTrackTab === 'read'));
+
+    const docs = sortDocumentsList(state.personTrackTab === 'unread' ? summary.unread : summary.read, 'date-desc');
+    const listEl = $('person-track-list');
+
+    if (docs.length === 0) {
+      listEl.innerHTML = `<div class="text-center py-8 text-sm text-slate-500">${
+        state.personTrackTab === 'unread' ? 'บุคลากรท่านนี้อ่านหนังสือเวียนครบทุกเรื่องแล้ว' : 'ยังไม่มีประวัติการอ่านหนังสือเวียน'
+      }</div>`;
+      return;
+    }
+
+    listEl.innerHTML = docs.map(doc => {
+      const ackTime = getReadTimestamp(doc, user.id);
+      const days = daysUntil(doc.endDate);
+      const overdue = state.personTrackTab === 'unread' && days !== null && days < 0;
+      return `
+        <div class="p-3.5 rounded-xl border ${overdue ? 'border-rose-200 bg-rose-50/30' : 'border-slate-200 bg-white'} flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5 flex-wrap text-xs mb-0.5">
+              <span class="font-semibold text-slate-500">${escapeHtml(doc.id)}</span>
+              <span class="text-brand-700 font-semibold">${escapeHtml(doc.docType)}</span>
+              ${overdue ? `<span class="text-rose-600 font-semibold">• เกินกำหนด ${Math.abs(days)} วัน</span>` : ''}
+            </div>
+            <div class="text-sm font-semibold text-slate-900 truncate">${escapeHtml(doc.title)}</div>
+            <div class="text-xs text-slate-500 mt-0.5">
+              ${state.personTrackTab === 'unread'
+                ? `ครบกำหนด: ${escapeHtml(formatThaiDate(doc.endDate))}`
+                : `กดรับทราบเมื่อ: ${ackTime ? escapeHtml(formatThaiDateTime(ackTime)) : 'รับทราบแล้ว'}`}
+            </div>
+          </div>
+          <button type="button" data-open-doc="${escapeHtml(doc.id)}"
+            class="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-700 shrink-0 cursor-pointer min-h-0">
+            เปิดดูไฟล์
+          </button>
+        </div>
+      `;
+    }).join('');
+  };
+
+  const refreshOpenTrackingModals = () => {
+    if ($('dialog-doc-tracking')?.open && state.trackingDocId) renderDocTrackingDialog();
+    if ($('dialog-person-tracking')?.open && state.trackingPersonId) renderPersonTrackingDialog();
+  };
+
+  const copyDocUnreadList = async () => {
+    const doc = state.documents.find(d => d.id === state.trackingDocId);
+    if (!doc) return;
+    const stats = getDocStats(doc);
+    if (stats.unreadIds.length === 0) {
+      showToast('ทุกคนอ่านเอกสารนี้ครบแล้ว', 'info');
+      return;
+    }
+    const names = stats.unreadIds
+      .map(id => state.users.find(u => normId(u.id) === normId(id)) || { id, name: `รหัส ${id}`, department: '' })
+      .map((u, i) => `${i + 1}. ${u.name}${u.department ? ` (${u.department})` : ''}`);
+    const urlLine = /^https?:/.test(location.href) ? `\nลิงก์เข้าระบบ: ${location.origin}${location.pathname}` : '';
+    const msg = `แจ้งเตือนหนังสือเวียนรอรับทราบ\nเรื่อง: ${doc.title} (${doc.id})\nกำหนดอ่าน: ${formatThaiDate(doc.endDate)}\n\nรายชื่อผู้ที่ยังไม่ได้กดรับทราบ (${names.length} ท่าน):\n${names.join('\n')}${urlLine}`;
+    const ok = await copyText(msg);
+    showToast(ok ? 'คัดลอกรายชื่อแล้ว นำไปวางใน LINE กลุ่มได้ทันที' : 'ไม่สามารถคัดลอกข้อความได้', ok ? 'success' : 'warning');
+  };
+
+  const copyPersonUnreadReminder = async () => {
+    const user = state.users.find(u => normId(u.id) === normId(state.trackingPersonId));
+    if (!user) return;
+    const { unread } = getPersonReadingSummary(user.id);
+    if (unread.length === 0) {
+      showToast(`${user.name} อ่านเอกสารครบทุกเรื่องแล้ว`, 'info');
+      return;
+    }
+    const items = unread.map((d, i) => `${i + 1}. [${d.id}] ${d.title} (ครบกำหนด: ${formatThaiDate(d.endDate)})`).join('\n');
+    const urlLine = /^https?:/.test(location.href) ? `\nเข้าระบบด้วยรหัสพนักงาน (${user.id}): ${location.origin}${location.pathname}` : '';
+    const msg = `เรียน ${user.name}\nมีหนังสือเวียนรอท่านเปิดอ่านและกดรับทราบ จำนวน ${unread.length} เรื่อง ดังนี้:\n${items}${urlLine}`;
+    const ok = await copyText(msg);
+    showToast(ok ? 'คัดลอกข้อความแจ้งเตือนรายบุคคลแล้ว' : 'คัดลอกไม่สำเร็จ', ok ? 'success' : 'warning');
+  };
+
+  const exportSingleDocCsv = () => {
+    const doc = state.documents.find(d => d.id === state.trackingDocId);
+    if (!doc) return;
+    const stats = getDocStats(doc);
+    const rows = [
+      ['รหัสเอกสาร', doc.id],
+      ['ชื่อเรื่อง', doc.title],
+      ['ประเภท', doc.docType],
+      ['ความเร่งด่วน', doc.priority],
+      ['วันที่เริ่มเวียน', formatThaiDate(doc.startDate)],
+      ['วันครบกำหนด', formatThaiDate(doc.endDate)],
+      ['สรุปผลการอ่าน', `อ่านแล้ว ${stats.readCount} จาก ${stats.total} คน (${stats.percent}%)`],
+      [],
+      ['ลำดับ', 'รหัสพนักงาน', 'ชื่อ-นามสกุล', 'กลุ่มงาน', 'สถานะ', 'วันเวลาที่กดรับทราบ']
+    ];
+    stats.targetList.forEach((uid, idx) => {
+      const u = state.users.find(x => normId(x.id) === normId(uid)) || { id: uid, name: `รหัส ${uid}`, department: '' };
+      const read = isReadBy(doc, uid);
+      const t = read ? getReadTimestamp(doc, uid) : '';
+      rows.push([idx + 1, u.id, u.name, u.department, read ? 'อ่านแล้ว' : 'ยังไม่อ่าน', t ? formatThaiDateTime(t) : '-']);
+    });
+    downloadCsv(`HQD-${doc.id}-รายงานการอ่าน.csv`, rows);
+    showToast('ส่งออกไฟล์ CSV เรียบร้อยแล้ว', 'success');
+  };
+
+  const exportAllMatrixCsv = () => {
+    const docs = sortDocumentsList(state.documents, 'date-desc');
+    if (docs.length === 0) {
+      showToast('ยังไม่มีหนังสือเวียนสำหรับส่งออกรายงาน', 'info');
+      return;
+    }
+    const header = ['รหัสพนักงาน', 'ชื่อ-นามสกุล', 'กลุ่มงาน', 'ได้รับมอบหมาย', 'อ่านแล้ว', 'ยังไม่อ่าน', 'อัตราการอ่าน (%)', ...docs.map(d => `${d.id} ${d.title}`)];
+    const body = state.users.map(u => {
+      const s = getPersonReadingSummary(u.id);
+      return [
+        u.id, u.name, u.department, s.total, s.read.length, s.unread.length, `${s.rate}%`,
+        ...docs.map(d => {
+          if (!isAssignedTo(d, u.id)) return 'ไม่ได้รับมอบหมาย';
+          if (!isReadBy(d, u.id)) return 'ยังไม่อ่าน';
+          const t = getReadTimestamp(d, u.id);
+          return t ? `อ่านแล้ว (${formatThaiDateTime(t)})` : 'อ่านแล้ว';
+        })
+      ];
+    });
+    downloadCsv(`HQD-สรุปการอ่านหนังสือเวียน-${toYMD(new Date())}.csv`, [header, ...body]);
+    showToast('ดาวน์โหลดรายงานรวม (เปิดใน Excel ได้ทันที) เรียบร้อยแล้ว', 'success');
+  };
+
+  /* ==========================================================================
+     16. WORKSPACE 3: USER & ADMIN ROLE SETTINGS (SUPER ADMIN ONLY)
+     ========================================================================== */
+  const renderManageUsersWorkspace = () => {
+    if (!isSuperAdmin()) return;
+
+    populateDepartmentSelect('user-mgmt-dept-filter', 'ทุกกลุ่มงาน / ตำแหน่ง');
+
+    const superAdmins = state.users.filter(u => u.role === 'superadmin');
+    const admins = state.users.filter(u => u.role === 'admin');
+    const regularUsers = state.users.filter(u => u.role === 'user');
+
+    // 1. Render Admin Roster Spotlight Panel (ใครเป็นแอดมินบ้าง กี่คน)
+    const renderAdminChip = (u, isSuper) => `
+      <div class="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-xl border ${isSuper ? 'bg-amber-50/70 border-amber-300' : 'bg-brand-50/60 border-brand-200'}">
+        <div>
+          <div class="text-sm font-semibold text-slate-900">${escapeHtml(u.name)}</div>
+          <div class="text-xs text-slate-500">${escapeHtml(u.id)} • ${isSuper ? 'Super Admin' : 'Admin ส่งหนังสือ'}</div>
+        </div>
+        ${(!isSuper || superAdmins.length > 1) ? `
+          <button type="button" data-quick-demote="${escapeHtml(u.id)}"
+            class="text-xs font-semibold text-rose-600 hover:text-rose-800 px-2 py-1 rounded-md hover:bg-rose-50 cursor-pointer min-h-0"
+            title="ยกเลิกสิทธิ์แอดมิน เปลี่ยนกลับเป็น User ทั่วไป">
+            ยกเลิกสิทธิ์
+          </button>
+        ` : ''}
+      </div>
+    `;
+
+    $('admin-roster-panel').innerHTML = `
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-2 pb-4 border-b border-slate-100">
+        <div>
+          <h2 class="text-base font-bold text-slate-900">สรุปผู้ถือสิทธิ์ดูแลระบบปัจจุบัน (รวม ${superAdmins.length + admins.length} คน)</h2>
+          <p class="text-xs sm:text-sm text-slate-500">Super Admin ${superAdmins.length} คน • Admin ผู้ส่งหนังสือ ${admins.length} คน • บุคลากรทั่วไป ${regularUsers.length} คน</p>
+        </div>
+      </div>
+      <div class="pt-4 flex flex-wrap gap-2.5">
+        ${superAdmins.map(u => renderAdminChip(u, true)).join('')}
+        ${admins.map(u => renderAdminChip(u, false)).join('')}
+        ${admins.length === 0 ? '<span class="text-xs text-slate-500 self-center">ขณะนี้ยังไม่มี Admin ส่งหนังสือเพิ่มเติม (สามารถเลือกแต่งตั้งจากตารางด้านล่างได้ทันที)</span>' : ''}
+      </div>
+    `;
+
+    // 2. Filter & Render Personnel Table
+    const q = ($('user-mgmt-search')?.value || '').trim().toLowerCase();
+    const deptVal = $('user-mgmt-dept-filter')?.value || 'all';
+    const roleVal = $('user-mgmt-role-filter')?.value || 'all';
+
+    let list = state.users.slice();
+    if (q) {
+      list = list.filter(u =>
+        u.id.toLowerCase().includes(q) ||
+        u.name.toLowerCase().includes(q) ||
+        u.department.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q)
       );
     }
-    if (deptFilter.value !== 'all') filteredUsers = filteredUsers.filter(u => (u.department || 'ไม่ระบุ') === deptFilter.value);
-    if (roleFilter && roleFilter.value !== 'all') filteredUsers = filteredUsers.filter(u => u.role === roleFilter.value);
+    if (deptVal !== 'all') list = list.filter(u => u.department === deptVal);
+    if (roleVal !== 'all') list = list.filter(u => u.role === roleVal);
 
-    filteredUsers.sort((a, b) => getUserPendingInfo(b.id).pending.length - getUserPendingInfo(a.id).pending.length || a.name.localeCompare(b.name, 'th'));
+    const roleOrder = { superadmin: 0, admin: 1, user: 2 };
+    list.sort((a, b) => (roleOrder[a.role] - roleOrder[b.role]) || a.name.localeCompare(b.name, 'th'));
 
-    const adminCount = state.users.filter(u => u.role === 'admin').length;
-    const totalPending = state.users.reduce((sum, u) => sum + getUserPendingInfo(u.id).pending.length, 0);
-    $('users-summary-count').textContent = `แสดง ${filteredUsers.length} จากทั้งหมด ${state.users.length} คน • ผู้ดูแลระบบ ${adminCount} คน • รายการค้างรับทราบรวม ${totalPending} รายการ`;
+    $('users-mgmt-summary').textContent = `แสดง ${list.length} จากทั้งหมด ${state.users.length} คน`;
 
-    if (filteredUsers.length === 0) {
-      tableBody.innerHTML = `
-        <tr><td colspan="7" class="text-center py-12 text-slate-400 font-medium">
-          <i class="fa-solid fa-users-slash text-4xl mb-2" aria-hidden="true"></i>
-          <div>ไม่พบรายชื่อบุคลากรที่ตรงกับเงื่อนไข</div>
-        </td></tr>`;
+    const tbody = $('users-mgmt-tbody');
+    if (list.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="6" class="text-center py-10 text-slate-500 text-sm">ไม่พบรายชื่อผู้ใช้งานที่ค้นหา</td></tr>`;
       return;
     }
 
     const me = meId();
-    tableBody.innerHTML = filteredUsers.map(user => {
-      const isAdmin = user.role === 'admin';
-      const isMe = user.id === me;
-      const safeId = escapeHtml(user.id);
-      const info = getUserPendingInfo(user.id);
-      const pendingTitle = info.pending.map(d => `• ${d.title}`).join('\n');
+    tbody.innerHTML = list.map(u => {
+      const isMe = normId(u.id) === normId(me);
+      const s = getPersonReadingSummary(u.id);
       return `
-        <tr class="hover:bg-slate-50 transition border-b border-slate-100">
-          <td class="py-4 px-6 font-bold text-slate-800 whitespace-nowrap">${safeId}</td>
-          <td class="py-4 px-6 font-semibold text-slate-900">
-            <div class="flex items-center gap-3">
-              <div class="w-10 h-10 rounded-xl ${isAdmin ? 'bg-purple-100 text-purple-700' : 'bg-slate-100 text-slate-700'} flex items-center justify-center font-bold flex-shrink-0" aria-hidden="true">
-                <i class="fa-solid ${isAdmin ? 'fa-user-shield' : 'fa-user'}"></i>
-              </div>
-              <span>${escapeHtml(user.name)}${isMe ? ' <span class="text-sm font-bold text-hqd-700">(ท่าน)</span>' : ''}</span>
+        <tr>
+          <th scope="row" class="font-semibold text-slate-800 whitespace-nowrap">${escapeHtml(u.id)}</th>
+          <td data-label="ชื่อ - นามสกุล" class="font-semibold text-slate-900">
+            ${escapeHtml(u.name)}
+            ${isMe ? '<span class="ml-1 text-xs font-semibold text-brand-700">(ท่าน)</span>' : ''}
+            ${u.email ? `<div class="text-xs font-normal text-slate-500">${escapeHtml(u.email)}</div>` : ''}
+          </td>
+          <td data-label="กลุ่มงาน" class="text-sm text-slate-600">${escapeHtml(u.department)}</td>
+          <td data-label="สถานะการอ่าน" class="text-center text-xs">
+            ${s.unread.length === 0
+              ? '<span class="px-2.5 py-0.5 rounded-full font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">อ่านครบ</span>'
+              : `<span class="px-2.5 py-0.5 rounded-full font-semibold bg-rose-50 text-rose-700 border border-rose-200">ค้าง ${s.unread.length} เรื่อง</span>`
+            }
+          </td>
+          <td data-label="ระดับสิทธิ์">
+            <select data-role-select="${escapeHtml(u.id)}" aria-label="เปลี่ยนสิทธิ์ของ ${escapeHtml(u.name)}"
+              class="px-3 py-1.5 rounded-lg border text-xs sm:text-sm font-semibold cursor-pointer min-h-[36px] outline-none ${
+                u.role === 'superadmin'
+                  ? 'bg-amber-50 text-amber-900 border-amber-300'
+                  : u.role === 'admin'
+                    ? 'bg-brand-50 text-brand-800 border-brand-200'
+                    : 'bg-white text-slate-700 border-slate-300'
+              }">
+              <option value="user" ${u.role === 'user' ? 'selected' : ''}>User (ผู้รับทั่วไป)</option>
+              <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Admin (ส่งหนังสือ)</option>
+              <option value="superadmin" ${u.role === 'superadmin' ? 'selected' : ''}>Super Admin</option>
+            </select>
+          </td>
+          <td data-label="จัดการ" class="text-right whitespace-nowrap">
+            <div class="inline-flex items-center gap-1">
+              <button type="button" data-user-cmd="edit" data-id="${escapeHtml(u.id)}"
+                class="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer min-h-0">
+                แก้ไข
+              </button>
+              <button type="button" data-user-cmd="delete" data-id="${escapeHtml(u.id)}" ${isMe ? 'disabled' : ''}
+                class="px-2.5 py-1.5 rounded-lg border border-rose-200 hover:bg-rose-50 text-rose-600 text-xs font-semibold cursor-pointer min-h-0 ${isMe ? 'opacity-40 cursor-not-allowed' : ''}">
+                ลบ
+              </button>
             </div>
           </td>
-          <td class="py-4 px-6 text-slate-600">${escapeHtml(user.department || '-')}</td>
-          <td class="py-4 px-6 text-center" title="${escapeHtml(pendingTitle)}">
-            ${info.pending.length === 0
-          ? '<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-base font-bold bg-emerald-50 text-emerald-800 border border-emerald-300"><i class="fa-solid fa-check" aria-hidden="true"></i> ครบ</span>'
-          : `<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-base font-bold ${info.overdue.length ? 'bg-rose-100 text-rose-800 border border-rose-300' : 'bg-amber-50 text-amber-900 border border-amber-300'}">
-                  ${info.pending.length} ฉบับ${info.overdue.length ? ` (เกินกำหนด ${info.overdue.length})` : ''}
-                </span>`}
-          </td>
-          <td class="py-4 px-6 text-slate-500 text-base break-all">${escapeHtml(user.email || '-')}</td>
-          <td class="py-4 px-6 text-center">
-            <button type="button" data-user-action="toggle-role" data-id="${safeId}"
-              class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-base font-bold border transition cursor-pointer ${isAdmin ? 'bg-purple-100 text-purple-800 border-purple-300 hover:bg-purple-200' : 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'}"
-              title="คลิกเพื่อสลับบทบาท">
-              <i class="fa-solid ${isAdmin ? 'fa-user-shield text-purple-600' : 'fa-user text-slate-500'}" aria-hidden="true"></i>
-              <span>${isAdmin ? 'Admin' : 'User'}</span>
-            </button>
-          </td>
-          <td class="py-4 px-6 text-center">
-            <div class="flex items-center justify-center gap-1">
-              <button type="button" data-user-action="edit" data-id="${safeId}" class="p-2.5 text-hqd-600 hover:text-hqd-800 hover:bg-hqd-50 rounded-xl transition text-lg" title="แก้ไขข้อมูล" aria-label="แก้ไขข้อมูล ${escapeHtml(user.name)}">
-                <i class="fa-solid fa-pen-to-square" aria-hidden="true"></i>
-              </button>
-              <button type="button" data-user-action="reset-pin" data-id="${safeId}" class="p-2.5 text-amber-600 hover:text-amber-800 hover:bg-amber-50 rounded-xl transition text-lg" title="รีเซ็ต PIN กลับเป็นรหัสพนักงาน" aria-label="รีเซ็ต PIN ของ ${escapeHtml(user.name)}">
-                <i class="fa-solid fa-key" aria-hidden="true"></i>
-              </button>
-              <button type="button" data-user-action="delete" data-id="${safeId}" class="p-2.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-xl transition text-lg ${isMe ? 'opacity-40 cursor-not-allowed' : ''}" title="${isMe ? 'ไม่สามารถลบบัญชีของตนเองได้' : 'ลบรายชื่อ'}" aria-label="ลบรายชื่อ ${escapeHtml(user.name)}" ${isMe ? 'disabled' : ''}>
-                <i class="fa-solid fa-trash-can" aria-hidden="true"></i>
-              </button>
-            </div>
-          </td>
-        </tr>`;
+        </tr>
+      `;
     }).join('');
   };
 
-  const toggleUserRole = async (userId) => {
-    const user = state.users.find(u => u.id === userId);
-    if (!user) return;
-    const newRole = user.role === 'admin' ? 'user' : 'admin';
-    const adminCount = state.users.filter(u => u.role === 'admin').length;
+  const changeUserRole = async (userId, newRole) => {
+    if (!isSuperAdmin()) return;
+    const user = state.users.find(u => normId(u.id) === normId(userId));
+    if (!user || user.role === newRole) return;
 
-    if (newRole === 'user' && adminCount <= 1) {
-      showToast('ต้องมีผู้ดูแลระบบอย่างน้อย 1 คน ไม่สามารถลดสิทธิ์ได้', 'warning');
+    const superCount = state.users.filter(u => u.role === 'superadmin').length;
+    if (user.role === 'superadmin' && newRole !== 'superadmin' && superCount <= 1) {
+      showToast('ระบบต้องมี Super Admin อย่างน้อย 1 คน ไม่สามารถลดสิทธิ์ได้', 'warning');
+      renderManageUsersWorkspace();
       return;
     }
-    if (user.id === meId() && newRole === 'user') {
-      const ok = await confirmDialog({
-        title: 'ลดสิทธิ์ของตนเอง?',
-        message: 'หากเปลี่ยนเป็น User ท่านจะไม่สามารถจัดการบุคลากรหรือสร้างเอกสารได้อีก จนกว่าผู้ดูแลระบบคนอื่นจะคืนสิทธิ์ให้',
-        confirmText: 'ยืนยันลดสิทธิ์',
+
+    if (normId(user.id) === normId(meId()) && newRole !== 'superadmin') {
+      const ok = await confirmModal({
+        title: 'ยืนยันการลดสิทธิ์ของตนเอง',
+        message: 'หากท่านเปลี่ยนสิทธิ์ของตนเองออกจาก Super Admin ท่านจะไม่เห็นหน้าตั้งค่าผู้ใช้งานอีก ต้องการดำเนินการต่อหรือไม่?',
+        confirmText: 'ยืนยันเปลี่ยนสิทธิ์',
         tone: 'warning'
       });
-      if (!ok) return;
+      if (!ok) {
+        renderManageUsersWorkspace();
+        return;
+      }
     }
 
-    const previousRole = user.role;
+    const prevRole = user.role;
     user.role = newRole;
-    saveRoleOverride(userId, newRole);
-    saveToLocalCache();
-    renderPersonnelManagement();
+    saveCache();
+    renderManageUsersWorkspace();
 
     try {
-      if (supa && navigator.onLine !== false) {
-        try {
-          await supa.from('users').update({ role: newRole, updated_at: new Date().toISOString() }).eq('id', userId);
-        } catch (supaErr) {
-          console.warn('Supabase toggleRole warning:', supaErr);
-        }
-      }
-      try {
-        await apiPost('updateUserRole', { userId, role: newRole });
-      } catch (gasErr) {
-        // Apps script sync attempt
-      }
-      showToast(`เปลี่ยนบทบาทของ ${user.name} เป็น ${newRole === 'admin' ? 'Admin (ผู้ดูแลระบบ)' : 'User (บุคลากร)'} แล้ว`, 'success');
-      if (user.id === meId()) {
-        state.currentUser.role = newRole;
-        updateStoredSession();
-        renderAppView();
+      const res = await apiPost('updateUserRole', { userId: user.id, role: newRole });
+      if (!res || res.status !== 'success') throw new Error((res && res.message) || 'อัปเดตสิทธิ์ไม่สำเร็จ');
+      showToast(`ตั้งค่าสิทธิ์ของ ${user.name} เป็น ${ROLE_LABELS[newRole]} เรียบร้อยแล้ว`, 'success');
+      if (normId(user.id) === normId(meId())) {
+        reconcileCurrentUser();
       }
     } catch (err) {
-      user.role = previousRole;
-      deleteRoleOverride(userId);
-      saveToLocalCache();
-      renderPersonnelManagement();
-      showToast(`ไม่สามารถเปลี่ยนบทบาทได้: ${err.message}`, 'error');
+      user.role = prevRole;
+      saveCache();
+      renderManageUsersWorkspace();
+      showToast(`ไม่สามารถเปลี่ยนสิทธิ์ได้: ${err.message}`, 'error');
     }
   };
 
-  const deleteUser = async (userId) => {
-    const user = state.users.find(u => u.id === userId);
+  const openUserEditorDialog = (mode = 'add', userId = '') => {
+    if (!isSuperAdmin()) return;
+    const form = $('user-editor-form');
+    form.reset();
+    $('user-edit-mode').value = mode;
+
+    const idInput = $('user-input-id');
+    const existing = mode === 'edit' ? state.users.find(u => normId(u.id) === normId(userId)) : null;
+
+    const depts = Array.from(new Set(state.users.map(u => u.department).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'th'));
+    $('dept-datalist').innerHTML = depts.map(d => `<option value="${escapeHtml(d)}"></option>`).join('');
+
+    if (existing) {
+      $('user-form-title').textContent = `แก้ไขข้อมูลบุคลากร (${existing.id})`;
+      idInput.value = existing.id;
+      idInput.readOnly = true;
+      idInput.classList.add('bg-slate-100');
+      $('user-input-name').value = existing.name;
+      $('user-input-dept').value = existing.department;
+      $('user-input-email').value = existing.email || '';
+      document.querySelectorAll('input[name="userRole"]').forEach(r => { r.checked = r.value === existing.role; });
+    } else {
+      $('user-form-title').textContent = 'เพิ่มบุคลากรใหม่';
+      idInput.readOnly = false;
+      idInput.classList.remove('bg-slate-100');
+      document.querySelectorAll('input[name="userRole"]').forEach(r => { r.checked = r.value === 'user'; });
+    }
+
+    openDialog('dialog-user-form');
+  };
+
+  const handleSaveUserSubmit = async (e) => {
+    e.preventDefault();
+    if (!isSuperAdmin() || state.busyDialogs.has('dialog-user-form')) return;
+
+    const mode = $('user-edit-mode').value;
+    const id = padStaffId($('user-input-id').value);
+    const name = ($('user-input-name').value || '').trim();
+    const department = ($('user-input-dept').value || '').trim();
+    const email = ($('user-input-email').value || '').trim();
+    const role = normalizeRole((document.querySelector('input[name="userRole"]:checked') || {}).value || 'user');
+
+    if (!id || !name || !department) {
+      showToast('กรุณากรอกรหัสพนักงาน ชื่อ-นามสกุล และกลุ่มงานให้ครบถ้วน', 'warning');
+      return;
+    }
+
+    if (mode === 'add' && state.users.some(u => normId(u.id) === normId(id))) {
+      showToast(`รหัสพนักงาน "${id}" มีอยู่ในระบบแล้ว`, 'error');
+      return;
+    }
+
+    const existing = state.users.find(u => normId(u.id) === normId(id));
+    if (mode === 'edit' && existing && existing.role === 'superadmin' && role !== 'superadmin') {
+      const superCount = state.users.filter(u => u.role === 'superadmin').length;
+      if (superCount <= 1) {
+        showToast('ระบบต้องมี Super Admin อย่างน้อย 1 คน', 'warning');
+        return;
+      }
+    }
+
+    const btn = $('user-form-submit-btn');
+    btn.disabled = true;
+    state.busyDialogs.add('dialog-user-form');
+
+    try {
+      const action = mode === 'add' ? 'addUser' : 'updateUser';
+      const res = await apiPost(action, { mode, data: { id, name, department, email, role } });
+      if (!res || res.status !== 'success') throw new Error((res && res.message) || 'บันทึกไม่สำเร็จ');
+
+      if (mode === 'add') {
+        state.users.push({ id, name, department, email, role });
+      } else if (existing) {
+        Object.assign(existing, { name, department, email, role });
+      }
+
+      saveCache();
+      state.busyDialogs.delete('dialog-user-form');
+      closeDialog('dialog-user-form', { force: true });
+      reconcileCurrentUser();
+      renderManageUsersWorkspace();
+      showToast(`${mode === 'add' ? 'เพิ่มบุคลากร' : 'อัปเดตข้อมูล'} "${name}" เรียบร้อยแล้ว`, 'success');
+    } catch (err) {
+      showToast(`ไม่สามารถบันทึกข้อมูลได้: ${err.message}`, 'error');
+    } finally {
+      btn.disabled = false;
+      state.busyDialogs.delete('dialog-user-form');
+    }
+  };
+
+  const handleDeleteUser = async (userId) => {
+    if (!isSuperAdmin()) return;
+    const user = state.users.find(u => normId(u.id) === normId(userId));
     if (!user) return;
-    if (user.id === meId()) {
+    if (normId(user.id) === normId(meId())) {
       showToast('ไม่สามารถลบบัญชีของตนเองได้', 'warning');
       return;
     }
-    if (user.role === 'admin' && state.users.filter(u => u.role === 'admin').length <= 1) {
-      showToast('ต้องมีผู้ดูแลระบบอย่างน้อย 1 คน', 'warning');
+    if (user.role === 'superadmin' && state.users.filter(u => u.role === 'superadmin').length <= 1) {
+      showToast('ระบบต้องมี Super Admin อย่างน้อย 1 คน', 'warning');
       return;
     }
-    const ok = await confirmDialog({
+
+    const ok = await confirmModal({
       title: 'ยืนยันการลบบุคลากร',
-      message: `ลบ "${user.name}" (รหัส ${user.id}) ออกจากระบบ?\nบุคคลนี้จะไม่สามารถเข้าสู่ระบบได้อีก`,
+      message: `ต้องการลบ "${user.name}" (รหัส ${user.id}) ออกจากฐานข้อมูลหรือไม่?`,
       confirmText: 'ลบรายชื่อ',
       tone: 'danger'
     });
     if (!ok) return;
 
-    const index = state.users.indexOf(user);
-    state.users = state.users.filter(u => u.id !== userId);
-    saveToLocalCache();
-    renderPersonnelManagement();
+    const backup = state.users.slice();
+    state.users = state.users.filter(u => normId(u.id) !== normId(userId));
+    saveCache();
+    renderManageUsersWorkspace();
 
     try {
-      if (supa && navigator.onLine !== false) {
-        try {
-          await supa.from('users').delete().eq('id', userId);
-        } catch (supaErr) {
-          console.warn('Supabase deleteUser warning:', supaErr);
-        }
-      }
-      try {
-        await apiPost('deleteUser', { userId });
-      } catch (gasErr) {
-        // Apps script delete sync
-      }
-      deleteRoleOverride(userId);
-      showToast(`ลบข้อมูล ${user.name} สำเร็จ`, 'success');
+      const res = await apiPost('deleteUser', { userId: user.id });
+      if (!res || res.status !== 'success') throw new Error((res && res.message) || 'ลบไม่สำเร็จ');
+      showToast(`ลบรายชื่อ "${user.name}" เรียบร้อยแล้ว`, 'success');
     } catch (err) {
-      state.users.splice(Math.max(0, index), 0, user);
-      saveToLocalCache();
-      renderPersonnelManagement();
-      showToast(`ไม่สามารถลบได้: ${err.message}`, 'error');
-    }
-  };
-
-  const resetUserPin = async (userId) => {
-    const user = state.users.find(u => u.id === userId);
-    if (!user) return;
-    const ok = await confirmDialog({
-      title: 'รีเซ็ต PIN',
-      message: `รีเซ็ต PIN ของ "${user.name}" กลับเป็นรหัสพนักงาน (${user.id})?\nกรุณาแจ้งให้ผู้ใช้เปลี่ยน PIN ใหม่หลังเข้าสู่ระบบ`,
-      confirmText: 'รีเซ็ต PIN',
-      tone: 'warning'
-    });
-    if (!ok) return;
-    try {
-      if (supa && navigator.onLine !== false) {
-        try {
-          await supa.from('users').update({ pin: userId, updated_at: new Date().toISOString() }).eq('id', userId);
-        } catch (supaErr) {
-          console.warn('Supabase resetPin warning:', supaErr);
-        }
-      }
-      try {
-        await apiPost('resetPin', { userId });
-      } catch (gasErr) {
-        // Apps script reset sync
-      }
-      user.pin = user.id;
-      saveToLocalCache();
-      showToast(`รีเซ็ต PIN ของ ${user.name} เรียบร้อยแล้ว`, 'success');
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
-  };
-
-  const exportSummaryReport = () => {
-    const docs = sortDocs(state.documents.slice());
-    if (!docs.length) {
-      showToast('ยังไม่มีเอกสารสำหรับออกรายงาน', 'info');
-      return;
-    }
-    const header = ['รหัสพนักงาน', 'ชื่อ-นามสกุล', 'แผนก', 'ค้างรับทราบ (ฉบับ)', ...docs.map(d => `${d.id} ${d.title}`)];
-    const rows = state.users.map(u => {
-      const info = getUserPendingInfo(u.id);
-      return [
-        u.id, u.name, u.department, info.pending.length,
-        ...docs.map(d => {
-          if (!isAssignedTo(d, u.id)) return '-';
-          if (!isAckedBy(d, u.id)) return 'ยังไม่รับทราบ';
-          const t = d.acknowledgedDetails && d.acknowledgedDetails[u.id];
-          return t ? `รับทราบ ${formatThaiDateTime(t)}` : 'รับทราบแล้ว';
-        })
-      ];
-    });
-    const footer = ['', 'สรุปรายเอกสาร', '', '', ...docs.map(d => { const s = getDocStats(d); return `${s.ackCount}/${s.total} (${s.percent}%)`; })];
-    downloadCsv(`HQD-รายงานการรับทราบ-${toYMD(new Date())}.csv`, [header, ...rows, footer]);
-    showToast('ดาวน์โหลดรายงานสรุป (เปิดด้วย Excel ได้) เรียบร้อยแล้ว', 'success');
-  };
-
-  /* ==========================================================================
-     12. MODAL: CREATE DOCUMENT (ADMIN)
-     ========================================================================== */
-  /**
-   * Setup Date Pickers for Document Creation with Thai Date (วัน เดือน ปี) preview
-   */
-  const updateDateDisplays = () => {
-    const startInput = $('doc-form-start-date');
-    const endInput = $('doc-form-end-date');
-    const startDisplay = document.querySelector('#doc-form-start-date-display .date-text');
-    const endDisplay = document.querySelector('#doc-form-end-date-display .date-text');
-    if (startDisplay) startDisplay.textContent = startInput.value ? formatThaiDate(startInput.value) : '-';
-    if (endDisplay) {
-      const days = endInput.value ? daysUntil(endInput.value) : null;
-      endDisplay.textContent = endInput.value
-        ? `${formatThaiDate(endInput.value)}${days !== null && days >= 0 ? ` (อีก ${days} วัน)` : ''}`
-        : '-';
-    }
-    if (startInput.value) endInput.min = startInput.value;
-  };
-
-  const setupDatePickers = () => {
-    const startInput = $('doc-form-start-date');
-    const endInput = $('doc-form-end-date');
-    if (!startInput || !endInput) return;
-    const today = new Date();
-    const nextWeek = new Date();
-    nextWeek.setDate(today.getDate() + 7);
-    startInput.value = toYMD(today);
-    endInput.value = toYMD(nextWeek);
-    updateDateDisplays();
-  };
-
-  const resetSelectedFile = () => {
-    state.selectedCreateFile = null;
-    const fileInput = $('doc-form-file');
-    if (fileInput) fileInput.value = '';
-    $('file-drop-prompt').classList.remove('hidden');
-    $('file-selected-info').classList.add('hidden');
-  };
-
-  const openCreateDocModal = () => {
-    if (!isCurrentAdmin()) return;
-    const form = $('create-doc-form');
-    if (form) form.reset();
-    const typeSelect = $('doc-form-type');
-    if (typeSelect) typeSelect.value = 'หนังสือเวียน';
-    setupDatePickers();
-    resetSelectedFile();
-    setCreateDocLoading(false);
-    state.busyModals.delete('modal-create-doc');
-
-    // STRICT REQUIREMENT: Pre-check all users by default!
-    state.selectedTargetUserIds = new Set(state.users.map(u => u.id));
-    const search = $('modal-user-search-input');
-    if (search) search.value = '';
-    renderTargetUsersGrid();
-
-    if (form) {
-      form.querySelectorAll('input[name="targetType"]').forEach(r => { r.checked = r.value === 'all'; });
-    }
-    const specificContainer = $('specific-users-container');
-    if (specificContainer) specificContainer.classList.add('hidden');
-    updateAllTargetHint();
-
-    showModal('modal-create-doc', { initialFocus: '#doc-form-title' });
-  };
-
-  const updateAllTargetHint = () => {
-    const el = $('target-all-hint');
-    if (el) el.textContent = `(${state.users.length} คน)`;
-  };
-
-  /**
-   * Render Elder-friendly Checkbox Grid for Specific Personnel Target
-   * STRICT REQUIREMENT: All pre-checked by default so admin unchecks non-relevant ones
-   */
-  const renderTargetUsersGrid = () => {
-    const grid = $('target-users-grid');
-    if (!grid) return;
-    const term = ($('modal-user-search-input') || {}).value ? $('modal-user-search-input').value.trim().toLowerCase() : '';
-
-    let displayUsers = [...state.users].sort((a, b) => (a.department || '').localeCompare(b.department || '', 'th') || a.name.localeCompare(b.name, 'th'));
-    if (term) {
-      displayUsers = displayUsers.filter(u =>
-        u.name.toLowerCase().includes(term) ||
-        u.id.toLowerCase().includes(term) ||
-        (u.department || '').toLowerCase().includes(term)
-      );
-    }
-
-    grid.innerHTML = displayUsers.length ? displayUsers.map(user => {
-      const isChecked = state.selectedTargetUserIds.has(user.id);
-      return `
-        <label class="user-checkbox-card p-3 rounded-xl border-2 cursor-pointer flex items-center gap-3 ${isChecked ? 'selected' : 'border-slate-200'}">
-          <input type="checkbox" class="target-user-cb w-6 h-6 text-hqd-600 rounded focus:ring-hqd-500 cursor-pointer flex-shrink-0" value="${escapeHtml(user.id)}" ${isChecked ? 'checked' : ''} />
-          <span class="overflow-hidden flex-1">
-            <span class="block font-bold text-slate-800 text-base leading-tight truncate">${escapeHtml(user.name)}</span>
-            <span class="block text-sm text-slate-500 truncate">${escapeHtml(user.department || '')} • ${escapeHtml(user.id)}</span>
-          </span>
-        </label>`;
-    }).join('') : '<div class="col-span-full text-center text-slate-400 py-6">ไม่พบรายชื่อที่ค้นหา</div>';
-
-    renderTargetDeptChips();
-    updateTargetCount();
-  };
-
-  const renderTargetDeptChips = () => {
-    const el = $('target-dept-chips');
-    if (!el) return;
-    const depts = Array.from(new Set(state.users.map(u => u.department || 'ไม่ระบุ'))).sort((a, b) => a.localeCompare(b, 'th'));
-    el.innerHTML = depts.map(d => {
-      const ids = state.users.filter(u => (u.department || 'ไม่ระบุ') === d).map(u => u.id);
-      const selected = ids.filter(id => state.selectedTargetUserIds.has(id)).length;
-      const full = selected === ids.length;
-      return `<button type="button" class="dept-chip ${full ? 'active' : selected ? 'partial' : ''}" data-dept="${escapeHtml(d)}" aria-pressed="${full}">
-        <i class="fa-solid ${full ? 'fa-square-check' : selected ? 'fa-square-minus' : 'fa-square'}" aria-hidden="true"></i>
-        ${escapeHtml(d)} <span class="opacity-70">(${selected}/${ids.length})</span>
-      </button>`;
-    }).join('');
-  };
-
-  const updateTargetCount = () => {
-    const indicator = $('target-count-indicator');
-    if (indicator) indicator.textContent = `เลือกแล้ว ${state.selectedTargetUserIds.size} จาก ${state.users.length} คน`;
-  };
-
-  const ALLOWED_FILE = (file) => file && (file.type === 'application/pdf' || /^image\//.test(file.type) || /\.(pdf|png|jpe?g|webp|gif)$/i.test(file.name));
-
-  const processSelectedFile = (file) => {
-    if (!file) return;
-    if (!ALLOWED_FILE(file)) {
-      showToast('รองรับเฉพาะไฟล์ PDF หรือรูปภาพ (JPG, PNG) เท่านั้น', 'warning');
-      return;
-    }
-    if (file.size > CONFIG.MAX_FILE_MB * 1024 * 1024) {
-      showToast(`ไฟล์มีขนาด ${(file.size / 1048576).toFixed(1)} MB เกินกำหนด ${CONFIG.MAX_FILE_MB} MB กรุณาลดขนาดไฟล์`, 'warning');
-      return;
-    }
-    state.selectedCreateFile = file;
-    $('file-name-display').textContent = file.name;
-    $('file-size-display').textContent = `${(file.size / (1024 * 1024)).toFixed(2)} MB`;
-    $('file-preview-icon').className = `fa-solid ${/^image\//.test(file.type) ? 'fa-file-image text-sky-500' : 'fa-file-pdf text-rose-500'} text-3xl`;
-    $('file-drop-prompt').classList.add('hidden');
-    $('file-selected-info').classList.remove('hidden');
-
-    // ช่วยกรอกชื่อเรื่องจากชื่อไฟล์ ถ้ายังว่าง พร้อมตรวจหาประเภทเอกสารอัตโนมัติ
-    const titleInput = $('doc-form-title');
-    if (titleInput && !titleInput.value.trim()) {
-      titleInput.value = file.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim();
-      const detected = inferDocType({ title: titleInput.value });
-      const typeSelect = $('doc-form-type');
-      if (typeSelect && detected) typeSelect.value = detected;
-    }
-  };
-
-  const setCreateDocLoading = (loading, label) => {
-    const submitBtn = $('create-doc-submit-btn');
-    const btnText = $('create-doc-btn-text');
-    const btnIcon = $('create-doc-btn-icon');
-    const progress = $('create-doc-progress');
-    if (submitBtn) {
-      submitBtn.disabled = loading;
-      submitBtn.classList.toggle('opacity-75', loading);
-      submitBtn.classList.toggle('cursor-wait', loading);
-    }
-    if (btnText) btnText.textContent = loading ? (label || 'กำลังบันทึก...') : 'บันทึกและเวียนเอกสาร';
-    if (btnIcon) btnIcon.className = loading ? 'fa-solid fa-spinner fa-spin text-xl' : 'fa-solid fa-paper-plane';
-    if (progress) progress.classList.toggle('hidden', !loading);
-    document.querySelectorAll('#modal-create-doc .modal-close-btn').forEach(b => { b.disabled = loading; });
-    if (loading) state.busyModals.add('modal-create-doc');
-    else state.busyModals.delete('modal-create-doc');
-  };
-
-  /**
-   * Handle Create Document Form Submit
-   * บันทึกเอกสารเวียน: ส่งข้อมูลไปยัง Google Apps Script
-   * หากเครือข่ายขัดข้อง จะทำการบันทึกข้อมูลและไฟล์ลงในเครื่องแบบออฟไลน์ทันที เพื่อไม่ให้ข้อมูลสูญหาย
-   */
-  const handleCreateDocumentSubmit = async (e) => {
-    if (e && typeof e.preventDefault === 'function') e.preventDefault();
-    if (state.busyModals.has('modal-create-doc')) return;
-
-    const titleInput = $('doc-form-title');
-    const title = titleInput ? titleInput.value.trim() : '';
-    const typeSelect = $('doc-form-type');
-    const docType = typeSelect ? typeSelect.value : inferDocType({ title });
-    const prioritySelect = $('doc-form-priority');
-    const priority = prioritySelect ? prioritySelect.value : 'ปกติ';
-    const startInput = $('doc-form-start-date');
-    const startDate = startInput ? startInput.value : '';
-    const endInput = $('doc-form-end-date');
-    const endDate = endInput ? endInput.value : '';
-    const targetType = (document.querySelector('input[name="targetType"]:checked') || {}).value || 'all';
-    const file = state.selectedCreateFile;
-
-    if (!title) {
-      showToast('กรุณากรอกชื่อเรื่องเอกสาร', 'warning');
-      if (titleInput) titleInput.focus();
-      return;
-    }
-    if (!startDate || !endDate) {
-      showToast('กรุณาระบุวันที่เริ่มและวันครบกำหนดให้ครบถ้วน', 'warning');
-      return;
-    }
-    if (endDate < startDate) {
-      showToast('วันครบกำหนดต้องไม่น้อยกว่าวันที่เริ่มสื่อสาร', 'warning');
-      if (endInput) endInput.focus();
-      return;
-    }
-    if (!file) {
-      showToast('กรุณาแนบไฟล์เอกสาร (PDF หรือ รูปภาพ)', 'warning');
-      return;
-    }
-
-    let targetUsers = [];
-    if (targetType === 'specific') {
-      targetUsers = Array.from(state.selectedTargetUserIds);
-      if (targetUsers.length === 0) {
-        showToast('กรุณาเลือกบุคลากรเป้าหมายอย่างน้อย 1 คน', 'warning');
-        return;
-      }
-    }
-
-    setCreateDocLoading(true, 'กำลังเตรียมไฟล์...');
-    let fileBase64 = '';
-    try {
-      fileBase64 = await readFileAsDataURL(file);
-    } catch {
-      fileBase64 = '';
-    }
-
-    setCreateDocLoading(true, 'กำลังอัปโหลดและเวียนเอกสาร...');
-    let r = null;
-    let isServerOk = false;
-
-    try {
-      r = await apiPost('addDocument', {
-        data: {
-          title,
-          docType,
-          priority,
-          urgencyLevel: priority,
-          startDate,
-          endDate,
-          targetType,
-          targetUsers,
-          targetAudience: targetType === 'all' ? 'All' : targetUsers.join(','),
-          fileName: file.name,
-          fileMime: file.type || 'application/pdf',
-          fileBase64,
-          createdBy: meId(),
-          creatorName: state.currentUser ? state.currentUser.name : ''
-        }
-      }, { timeout: CONFIG.UPLOAD_TIMEOUT_MS });
-
-      if (isSuccess(r)) {
-        isServerOk = true;
-      } else {
-        throw new Error((r && r.message) || 'บันทึกไม่สำเร็จ');
-      }
-    } catch (err) {
-      console.warn('apiPost addDocument error/offline:', err);
-      // หากเครือข่ายขัดข้อง ออฟไลน์ หรือเซิร์ฟเวอร์ยังไม่พร้อม ให้ fallback บันทึกลงในเครื่องทันทีเพื่อไม่ให้ข้อมูลสูญหาย
-      const localDocId = `LOCAL-${Date.now()}`;
-      const localDoc = {
-        id: localDocId,
-        title,
-        docType,
-        fileUrl: fileBase64 || '',
-        fileName: file.name,
-        fileMime: file.type || 'application/pdf',
-        priority,
-        startDate,
-        endDate,
-        targetType,
-        targetUsers,
-        acknowledgedUsers: [],
-        acknowledgedDetails: {},
-        createdBy: meId(),
-        createdAt: new Date().toISOString(),
-        isPendingLocal: true
-      };
-      state.localFiles.set(localDocId, file);
-      state.documents = [localDoc, ...state.documents.filter(d => d.id !== localDocId)];
-      saveToLocalCache();
-
-      if (supa && navigator.onLine !== false) {
-        try {
-          await supa.from('documents').upsert({
-            id: localDocId,
-            title,
-            doc_type: docType,
-            priority,
-            start_date: startDate,
-            end_date: endDate,
-            target_type: targetType,
-            target_users: targetUsers,
-            file_url: '',
-            file_name: file.name,
-            file_mime: file.type || 'application/pdf',
-            acknowledged_users: [],
-            acknowledged_details: {},
-            created_by: meId()
-          });
-        } catch (supaErr) {
-          console.warn('Supabase fallback insert warning:', supaErr);
-        }
-      }
-
-      setCreateDocLoading(false);
-      closeModal('modal-create-doc', { force: true });
-      state.docSubTab = isAssignedTo(localDoc, meId()) ? 'pending' : 'all';
-      resetDocFilters();
-      renderCurrentTab();
-
-      const isNet = err.network || !navigator.onLine || /เครือข่าย|เชื่อมต่อ|Network|Failed to fetch|AbortError|timeout/i.test(err.message || '');
-      const isDriveAuth = /DriveApp|Access denied/i.test(err.message || '');
-      if (isDriveAuth) {
-        showToast(`บันทึกเอกสาร "${title}" ลงในระบบแล้ว — Google Drive ยังไม่ได้รับสิทธิ์ (เปิด Apps Script แล้วกด Run "authorizeDrive")`, 'warning', 12000);
-      } else if (isNet) {
-        showToast(`บันทึกเอกสาร "${title}" (${localDocId}) ลงในเครื่องเรียบร้อยแล้ว (จะซิงค์ขึ้นเซิร์ฟเวอร์อัตโนมัติเมื่อออนไลน์)`, 'info', 8000);
-      } else {
-        showToast(`บันทึกเอกสาร "${title}" (${localDocId}) เรียบร้อยแล้ว`, 'info', 6000);
-      }
-      return;
-    }
-
-    const docId = String(r.docId || `TMP-${Date.now()}`);
-    const newDoc = {
-      id: docId,
-      title,
-      docType,
-      fileUrl: r.fileUrl || fileBase64 || '',
-      fileName: file.name,
-      fileMime: file.type || 'application/pdf',
-      priority,
-      startDate,
-      endDate,
-      targetType,
-      targetUsers,
-      acknowledgedUsers: [],
-      acknowledgedDetails: {},
-      createdBy: meId(),
-      createdAt: new Date().toISOString(),
-      isPendingLocal: !r.fileUrl
-    };
-    state.localFiles.set(docId, file);
-    state.documents = [newDoc, ...state.documents.filter(d => d.id !== docId)];
-    saveToLocalCache();
-
-    if (supa && navigator.onLine !== false) {
-      try {
-        await supa.from('documents').upsert({
-          id: docId,
-          title,
-          doc_type: docType,
-          priority,
-          start_date: startDate,
-          end_date: endDate,
-          target_type: targetType,
-          target_users: targetUsers,
-          file_url: r ? (r.fileUrl || '') : '',
-          file_name: file.name,
-          file_mime: file.type || 'application/pdf',
-          acknowledged_users: [],
-          acknowledged_details: {},
-          created_by: meId()
-        });
-      } catch (supaInsertErr) {
-        console.warn('Supabase insert doc warning:', supaInsertErr);
-      }
-    }
-
-    setCreateDocLoading(false);
-    closeModal('modal-create-doc', { force: true });
-    state.docSubTab = isAssignedTo(newDoc, meId()) ? 'pending' : 'all';
-    resetDocFilters();
-    renderCurrentTab();
-
-    if (!r.fileUrl) {
-      showToast('บันทึกเอกสารแล้ว แต่ไม่สามารถอัปโหลดไฟล์ไปยัง Google Drive ได้ (ผู้ดูแลต้องกด Run "authorizeDrive" ใน Apps Script) — บุคลากรคนอื่นจะยังไม่เห็นไฟล์แนบ', 'warning', 10000);
-    } else {
-      showToast(`สร้างเอกสาร "${title}" (${docId}) และเวียนให้บุคลากรเรียบร้อยแล้ว`, 'success', 6000);
-    }
-    setTimeout(() => syncWithServer({ force: true }), 1500);
-  };
-
-  /* ==========================================================================
-     13. MODAL: TRACKING OVERVIEW (ADMIN - ACKNOWLEDGED VS UNREAD)
-     ========================================================================== */
-  const getTrackingLists = (doc) => {
-    const stats = getDocStats(doc);
-    const findUser = (id) => state.users.find(u => u.id === id) || { id, name: `รหัส ${id}`, department: 'ไม่ระบุ' };
-    const ackUsers = stats.ackedIds.map(id => ({ ...findUser(id), ackTime: doc.acknowledgedDetails ? doc.acknowledgedDetails[id] : null }))
-      .sort((a, b) => toTimestamp(String(a.ackTime || '').replace(' ', 'T')) - toTimestamp(String(b.ackTime || '').replace(' ', 'T')));
-    const pendingUsers = stats.targets.filter(id => !stats.ackSet.has(id)).map(findUser)
-      .sort((a, b) => (a.department || '').localeCompare(b.department || '', 'th') || a.name.localeCompare(b.name, 'th'));
-    return { stats, ackUsers, pendingUsers };
-  };
-
-  const renderTrackingModal = (docId, { keepTab = false } = {}) => {
-    const doc = state.documents.find(d => d.id === docId);
-    if (!doc) return;
-    state.trackingDocId = docId;
-
-    const { stats, ackUsers, pendingUsers } = getTrackingLists(doc);
-    const days = daysUntil(doc.endDate);
-
-    $('modal-tracking-title').textContent = `ภาพรวมสถานะ (${doc.id})`;
-    $('modal-tracking-subtitle').textContent = `${doc.title} • ครบกำหนด ${formatThaiDate(doc.endDate)}${days !== null ? (days < 0 ? ` (เกิน ${-days} วัน)` : days === 0 ? ' (วันนี้)' : ` (อีก ${days} วัน)`) : ''}`;
-    $('track-total-count').textContent = stats.total;
-    $('track-ack-count').textContent = `${ackUsers.length} (${stats.percent}%)`;
-    $('track-pending-count').textContent = pendingUsers.length;
-    $('track-tab-ack-badge').textContent = ackUsers.length;
-    $('track-tab-pending-badge').textContent = pendingUsers.length;
-
-    const personRow = (u, right, hover) => `
-      <div class="flex items-center justify-between gap-3 p-4 rounded-2xl bg-white border-2 border-slate-200 ${hover} transition">
-        <div class="flex items-center gap-3 min-w-0">
-          <div class="w-10 h-10 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center font-bold text-lg flex-shrink-0" aria-hidden="true"><i class="fa-solid fa-user"></i></div>
-          <div class="min-w-0">
-            <div class="font-bold text-slate-900 text-lg truncate">${escapeHtml(u.name)}</div>
-            <div class="text-sm text-slate-500 truncate">${escapeHtml(u.department || '')} • รหัส ${escapeHtml(u.id)}</div>
-          </div>
-        </div>
-        ${right}
-      </div>`;
-
-    $('track-list-ack').innerHTML = ackUsers.length === 0
-      ? '<div class="text-center py-8 text-slate-400"><i class="fa-solid fa-clipboard-question text-3xl mb-2" aria-hidden="true"></i><div>ยังไม่มีผู้รับทราบเอกสารนี้</div></div>'
-      : ackUsers.map(u => personRow(u, `
-          <div class="text-right flex-shrink-0">
-            <span class="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-base font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
-              <i class="fa-solid fa-circle-check text-emerald-600" aria-hidden="true"></i><span>รับทราบแล้ว</span>
-            </span>
-            <div class="text-sm text-slate-500 mt-1">${u.ackTime ? escapeHtml(formatThaiDateTime(u.ackTime)) : '-'}</div>
-          </div>`, 'hover:border-emerald-300')).join('');
-
-    $('track-list-pending').innerHTML = pendingUsers.length === 0
-      ? '<div class="text-center py-8 text-emerald-600"><i class="fa-solid fa-circle-check text-4xl mb-2" aria-hidden="true"></i><div class="text-xl font-bold">รับทราบครบทุกคนแล้ว 100%!</div></div>'
-      : pendingUsers.map(u => personRow(u, `
-          <span class="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-base font-bold bg-rose-100 text-rose-800 border border-rose-300 flex-shrink-0">
-            <i class="fa-solid fa-clock text-rose-600" aria-hidden="true"></i><span>ยังไม่อ่าน</span>
-          </span>`, 'hover:border-rose-300')).join('');
-
-    if (!keepTab) switchTrackingTab(pendingUsers.length ? 'pending' : 'ack');
-  };
-
-  const openTrackingModal = (docId) => {
-    renderTrackingModal(docId);
-    showModal('modal-tracking');
-  };
-
-  const switchTrackingTab = (type) => {
-    const tabAckBtn = $('track-tab-ack-btn');
-    const tabPendingBtn = $('track-tab-pending-btn');
-    const inactive = 'pb-3 text-xl font-bold border-b-4 border-transparent text-slate-500 hover:text-slate-800 flex items-center gap-2 transition';
-    if (type === 'ack') {
-      tabAckBtn.className = 'pb-3 text-xl font-bold border-b-4 border-emerald-500 text-emerald-700 flex items-center gap-2 transition';
-      tabPendingBtn.className = inactive;
-    } else {
-      tabPendingBtn.className = 'pb-3 text-xl font-bold border-b-4 border-rose-500 text-rose-700 flex items-center gap-2 transition';
-      tabAckBtn.className = inactive;
-    }
-    tabAckBtn.setAttribute('aria-selected', String(type === 'ack'));
-    tabPendingBtn.setAttribute('aria-selected', String(type !== 'ack'));
-    $('track-list-ack').classList.toggle('hidden', type !== 'ack');
-    $('track-list-pending').classList.toggle('hidden', type === 'ack');
-  };
-
-  const copyUnreadReminder = async () => {
-    const doc = state.documents.find(d => d.id === state.trackingDocId);
-    if (!doc) return;
-    const { pendingUsers } = getTrackingLists(doc);
-    if (pendingUsers.length === 0) {
-      showToast('ไม่มีผู้ค้างอ่านเอกสารนี้', 'info');
-      return;
-    }
-    const link = /^https?:/.test(location.href) ? `\nเข้าอ่านได้ที่: ${location.origin}${location.pathname}` : '';
-    const text = `📢 แจ้งเตือนเอกสารเวียนรอรับทราบ\nเรื่อง: ${doc.title} (${doc.id})\nครบกำหนด: ${formatThaiDate(doc.endDate)}\n\nรายชื่อผู้ที่ยังไม่ได้กดรับทราบ (${pendingUsers.length} คน):\n` +
-      pendingUsers.map((u, i) => `${i + 1}. ${u.name} (${u.department || 'ไม่ระบุ'})`).join('\n') + link;
-    const ok = await copyText(text);
-    showToast(ok ? 'คัดลอกข้อความแจ้งเตือนแล้ว — นำไปวางใน LINE กลุ่มได้ทันที' : 'ไม่สามารถคัดลอกอัตโนมัติได้', ok ? 'success' : 'warning');
-  };
-
-  const exportTrackingCsv = () => {
-    const doc = state.documents.find(d => d.id === state.trackingDocId);
-    if (!doc) return;
-    const { ackUsers, pendingUsers, stats } = getTrackingLists(doc);
-    const rows = [
-      ['เอกสาร', `${doc.id} ${doc.title}`],
-      ['ประเภทหนังสือราชการ', doc.docType || inferDocType(doc)],
-      ['กลุ่มเป้าหมาย', doc.targetType === 'all' ? 'บุคลากรทุกคนในองค์กร' : `ระบุเฉพาะบุคคล (${stats.total} คน)`],
-      ['ความสำคัญ', doc.priority],
-      ['วันที่เริ่ม', formatThaiDate(doc.startDate)],
-      ['วันครบกำหนด', formatThaiDate(doc.endDate)],
-      ['สรุป', `รับทราบ ${stats.ackCount}/${stats.total} คน (${stats.percent}%)`],
-      [],
-      ['ลำดับ', 'รหัสพนักงาน', 'ชื่อ-นามสกุล', 'แผนก', 'สถานะ', 'เวลารับทราบ'],
-      ...ackUsers.map((u, i) => [i + 1, u.id, u.name, u.department, 'รับทราบแล้ว', u.ackTime ? formatThaiDateTime(u.ackTime) : '']),
-      ...pendingUsers.map((u, i) => [ackUsers.length + i + 1, u.id, u.name, u.department, 'ยังไม่รับทราบ', ''])
-    ];
-    downloadCsv(`HQD-${doc.id}-การรับทราบ.csv`, rows);
-    showToast('ดาวน์โหลดรายงาน CSV เรียบร้อยแล้ว', 'success');
-  };
-
-  /* ==========================================================================
-     14. MODAL: DOCUMENT VIEWER
-     ========================================================================== */
-  const toEmbeddableDriveUrl = (url) => {
-    if (!url) return '';
-    const fileIdMatch = url.match(/\/file\/d\/([a-zA-Z0-9_-]+)/) || url.match(/[?&]id=([a-zA-Z0-9_-]+)/);
-    if (fileIdMatch && fileIdMatch[1]) return `https://drive.google.com/file/d/${fileIdMatch[1]}/preview`;
-    return url;
-  };
-
-  const resetViewer = () => {
-    const iframe = $('viewer-frame');
-    const img = $('viewer-image');
-    if (iframe) { iframe.onload = null; iframe.src = 'about:blank'; }
-    if (img) img.removeAttribute('src');
-    if (state.viewerObjectUrl) {
-      URL.revokeObjectURL(state.viewerObjectUrl);
-      state.viewerObjectUrl = '';
-    }
-    state.viewingDocId = null;
-  };
-
-  const setAckButtonState = (enabled) => {
-    const ackBtn = $('viewer-ack-btn');
-    const ackIcon = $('viewer-ack-btn-icon');
-    const ackText = $('viewer-ack-btn-text');
-    if (!ackBtn) return;
-    ackBtn.disabled = !enabled;
-    ackBtn.className = enabled
-      ? 'w-full lg:w-auto px-8 py-3.5 text-xl font-bold text-white bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] rounded-2xl shadow-lg shadow-emerald-600/30 transition flex items-center justify-center gap-3 cursor-pointer ring-4 ring-emerald-200'
-      : 'w-full lg:w-auto px-8 py-3.5 text-xl font-bold text-slate-500 bg-slate-200 border-2 border-slate-300 rounded-2xl transition flex items-center justify-center gap-3 cursor-not-allowed';
-    if (ackIcon) ackIcon.className = enabled ? 'fa-solid fa-check-circle text-2xl' : 'fa-solid fa-lock text-xl';
-    if (ackText) ackText.textContent = enabled ? 'ฉันได้อ่านและรับทราบแล้ว' : 'กรุณาติ๊กยืนยันว่าได้อ่านแล้ว';
-  };
-
-  const openDocumentViewer = (docId) => {
-    const doc = state.documents.find(d => d.id === docId);
-    if (!doc) return;
-
-    resetViewer();
-    state.viewingDocId = docId;
-    markDocAsRead(docId);
-
-    $('viewer-doc-title').textContent = doc.title;
-    $('viewer-doc-meta').textContent = `${doc.id} • ความสำคัญ: ${doc.priority} • ครบกำหนด: ${formatThaiDate(doc.endDate)}`;
-
-    const iframe = $('viewer-frame');
-    const img = $('viewer-image');
-    const openLink = $('viewer-download-link');
-    const emptyNotice = $('viewer-empty-notice');
-    const loading = $('viewer-loading');
-
-    // Resolve the best available source (Drive link > in-memory file just uploaded)
-    let url = doc.fileUrl && !/^(data|blob):/.test(doc.fileUrl) ? doc.fileUrl : '';
-    let localType = '';
-    if (!url && state.localFiles.has(docId)) {
-      const file = state.localFiles.get(docId);
-      state.viewerObjectUrl = URL.createObjectURL(file);
-      url = state.viewerObjectUrl;
-      localType = file.type || '';
-    }
-
-    const isDrive = /(drive|docs)\.google\.com/.test(url);
-    const isImage = !isDrive && (/^image\//.test(localType) || /\.(png|jpe?g|webp|gif)(\?|$)/i.test(url));
-
-    iframe.classList.add('hidden');
-    img.classList.add('hidden');
-    emptyNotice.classList.add('hidden');
-    loading.classList.add('hidden');
-
-    if (!url) {
-      emptyNotice.classList.remove('hidden');
-      openLink.classList.add('hidden');
-    } else {
-      openLink.classList.remove('hidden');
-      openLink.href = url;
-      if (isImage) {
-        img.src = url;
-        img.classList.remove('hidden');
-      } else {
-        loading.classList.remove('hidden');
-        iframe.classList.remove('hidden');
-        const hideLoading = () => loading.classList.add('hidden');
-        iframe.onload = hideLoading;
-        setTimeout(hideLoading, 15000);
-        iframe.src = isDrive ? toEmbeddableDriveUrl(url) : url;
-      }
-    }
-
-    // Configure Acknowledge Button & Mandatory Checkbox state
-    const me = meId();
-    const confirmContainer = $('viewer-confirm-container');
-    const confirmCheckbox = $('viewer-confirm-checkbox');
-    const actionContainer = $('viewer-ack-action-container');
-    const isAckByMe = isAckedBy(doc, me);
-    const assigned = isAssignedTo(doc, me);
-
-    if (isAckByMe || !assigned) {
-      confirmContainer.classList.add('hidden');
-      const myAckTime = isAckByMe && doc.acknowledgedDetails ? doc.acknowledgedDetails[me] : null;
-      actionContainer.innerHTML = isAckByMe
-        ? `<div class="w-full lg:w-auto px-6 py-3.5 rounded-2xl bg-emerald-100 text-emerald-800 border-2 border-emerald-400 text-lg font-bold flex items-center justify-center gap-2 shadow-sm">
-             <i class="fa-solid fa-circle-check text-2xl text-emerald-600" aria-hidden="true"></i>
-             <span>ท่านได้รับทราบเอกสารนี้แล้ว ${myAckTime ? `(${escapeHtml(formatThaiDateTime(myAckTime))})` : ''}</span>
-           </div>`
-        : `<div class="w-full lg:w-auto px-6 py-3.5 rounded-2xl bg-slate-100 text-slate-700 border-2 border-slate-300 text-lg font-bold flex items-center justify-center gap-2">
-             <i class="fa-solid fa-circle-info text-xl text-slate-500" aria-hidden="true"></i>
-             <span>ท่านไม่ได้อยู่ในกลุ่มเป้าหมายของเอกสารนี้</span>
-           </div>`;
-    } else {
-      confirmContainer.classList.remove('hidden');
-      confirmCheckbox.checked = false;
-      actionContainer.innerHTML = `
-        <button type="button" id="viewer-ack-btn" disabled>
-          <i class="fa-solid fa-lock text-xl" id="viewer-ack-btn-icon" aria-hidden="true"></i>
-          <span id="viewer-ack-btn-text">กรุณาติ๊กยืนยันว่าได้อ่านแล้ว</span>
-        </button>`;
-      setAckButtonState(false);
-    }
-
-    showModal('modal-doc-viewer', { initialFocus: '.modal-close-btn' });
-  };
-
-  /* ==========================================================================
-     15. MODAL: PERSONNEL ADD / EDIT
-     ========================================================================== */
-  const openUserFormModal = (mode = 'add', user = null) => {
-    const form = $('user-mgmt-form');
-    form.reset();
-    const idInput = $('user-form-id');
-    $('user-form-mode').value = mode;
-
-    if (mode === 'edit' && user) {
-      $('modal-user-form-title').textContent = `แก้ไขข้อมูลบุคลากร (${user.id})`;
-      idInput.value = user.id;
-      idInput.readOnly = true;
-      idInput.classList.add('bg-slate-100');
-      $('user-form-name').value = user.name;
-      $('user-form-dept').value = user.department || '';
-      $('user-form-email').value = user.email || '';
-      $('user-form-role').value = user.role || 'user';
-      showModal('modal-user-form', { initialFocus: '#user-form-name' });
-    } else {
-      $('modal-user-form-title').textContent = 'เพิ่มบุคลากรใหม่';
-      idInput.readOnly = false;
-      idInput.classList.remove('bg-slate-100');
-      $('user-form-role').value = 'user';
-      showModal('modal-user-form', { initialFocus: '#user-form-id' });
-    }
-
-    const deptList = $('dept-suggestions');
-    if (deptList) {
-      deptList.innerHTML = Array.from(new Set(state.users.map(u => u.department).filter(Boolean)))
-        .sort((a, b) => a.localeCompare(b, 'th'))
-        .map(d => `<option value="${escapeHtml(d)}"></option>`).join('');
-    }
-  };
-
-  const handleUserFormSubmit = async (e) => {
-    e.preventDefault();
-    if (state.busyModals.has('modal-user-form')) return;
-
-    const mode = $('user-form-mode').value;
-    const id = $('user-form-id').value.trim();
-    const name = $('user-form-name').value.trim();
-    const department = $('user-form-dept').value.trim();
-    const email = $('user-form-email').value.trim();
-    const role = $('user-form-role').value === 'admin' ? 'admin' : 'user';
-
-    if (!id || !name || !department) {
-      showToast('กรุณากรอกรหัสพนักงาน ชื่อ-นามสกุล และแผนกให้ครบถ้วน', 'warning');
-      return;
-    }
-
-    const submitBtn = $('user-form-submit-btn');
-    const setBusy = (busy) => {
-      submitBtn.disabled = busy;
-      submitBtn.classList.toggle('opacity-75', busy);
-      if (busy) state.busyModals.add('modal-user-form'); else state.busyModals.delete('modal-user-form');
-    };
-
-    if (mode === 'add') {
-      if (state.users.some(u => normId(u.id) === normId(id))) {
-        showToast(`รหัสพนักงาน "${id}" มีอยู่ในระบบแล้ว`, 'error');
-        return;
-      }
-      setBusy(true);
-      try {
-        if (supa && navigator.onLine !== false) {
-          try {
-            await supa.from('users').insert({ id, pin: id, name, department, email, role });
-          } catch (supaErr) {
-            console.warn('Supabase addUser warning:', supaErr);
-          }
-        }
-        try {
-          await apiPost('addUser', { data: { id, pin: id, name, department, email, role } });
-        } catch (gasErr) {
-          // Apps script sync attempt
-        }
-        state.users.push({ id, pin: id, name, department, email, role });
-        saveToLocalCache();
-        showToast(`เพิ่มบุคลากร "${name}" สำเร็จ (PIN เริ่มต้นคือรหัสพนักงาน)`, 'success');
-        setBusy(false);
-        closeModal('modal-user-form', { force: true });
-        renderPersonnelManagement();
-      } catch (err) {
-        setBusy(false);
-        showToast(`ไม่สามารถเพิ่มบุคลากรได้: ${err.message}`, 'error');
-      }
-      return;
-    }
-
-    const existing = state.users.find(u => u.id === id);
-    if (!existing) return;
-    if (existing.role === 'admin' && role === 'user' && state.users.filter(u => u.role === 'admin').length <= 1) {
-      showToast('ต้องมีผู้ดูแลระบบอย่างน้อย 1 คน ไม่สามารถลดสิทธิ์ได้', 'warning');
-      return;
-    }
-
-    setBusy(true);
-    try {
-      if (supa && navigator.onLine !== false) {
-        try {
-          await supa.from('users').update({ name, department, email, role, updated_at: new Date().toISOString() }).eq('id', id);
-        } catch (supaErr) {
-          console.warn('Supabase updateUser warning:', supaErr);
-        }
-      }
-      try {
-        await apiPost('updateUser', { data: { id, name, department, email, role } });
-      } catch (gasErr) {
-        // Apps script sync attempt
-      }
-      Object.assign(existing, { name, department, email, role });
-      saveToLocalCache();
-      if (state.currentUser && state.currentUser.id === id) {
-        state.currentUser = sessionSafeUser(existing);
-        updateStoredSession();
-        renderAppView();
-      }
-      showToast(`อัปเดตข้อมูล "${name}" สำเร็จ`, 'success');
-      setBusy(false);
-      closeModal('modal-user-form', { force: true });
-      renderPersonnelManagement();
-    } catch (err) {
-      setBusy(false);
-      showToast(`ไม่สามารถบันทึกข้อมูลได้: ${err.message}`, 'error');
+      state.users = backup;
+      saveCache();
+      renderManageUsersWorkspace();
+      showToast(`ไม่สามารถลบรายชื่อได้: ${err.message}`, 'error');
     }
   };
 
   /* ==========================================================================
-     16. MODAL: CHANGE PIN (ทุกคน)
-     ========================================================================== */
-  const openChangePinModal = () => {
-    const form = $('change-pin-form');
-    if (form) form.reset();
-    showModal('modal-change-pin', { initialFocus: '#pin-current' });
-  };
-
-  const handleChangePinSubmit = async (e) => {
-    e.preventDefault();
-    if (state.busyModals.has('modal-change-pin')) return;
-    const oldPin = $('pin-current').value.trim();
-    const newPin = $('pin-new').value.trim();
-    const confirmPin = $('pin-confirm').value.trim();
-
-    if (!oldPin || !newPin) { showToast('กรุณากรอก PIN ให้ครบถ้วน', 'warning'); return; }
-    if (!/^\d{4,8}$/.test(newPin)) { showToast('PIN ใหม่ต้องเป็นตัวเลข 4–8 หลัก', 'warning'); $('pin-new').focus(); return; }
-    if (newPin !== confirmPin) { showToast('PIN ใหม่ทั้งสองช่องไม่ตรงกัน', 'warning'); $('pin-confirm').focus(); return; }
-    if (newPin === oldPin) { showToast('PIN ใหม่ต้องไม่ซ้ำกับ PIN เดิม', 'warning'); return; }
-    if (newPin === meId()) { showToast('เพื่อความปลอดภัย กรุณาอย่าใช้รหัสพนักงานเป็น PIN', 'warning'); return; }
-
-    const btn = $('change-pin-submit-btn');
-    btn.disabled = true;
-    state.busyModals.add('modal-change-pin');
-    try {
-      // 1. อัปเดต PIN ใน Supabase
-      if (supa && navigator.onLine !== false) {
-        try {
-          const { error: supaErr } = await supa
-            .from('users')
-            .update({ pin: newPin, updated_at: new Date().toISOString() })
-            .eq('id', meId());
-          if (supaErr) console.warn('Supabase update PIN warning:', supaErr);
-        } catch (supaEx) {
-          console.warn('Supabase update PIN exception:', supaEx);
-        }
-      }
-
-      // 2. ซิงค์กับ Google Apps Script (ถ้ามี)
-      try {
-        await apiPost('changePin', { userId: meId(), oldPin, newPin });
-      } catch (gasErr) {
-        // หาก Apps Script ยังไม่พร้อม แต่ Supabase บันทึกแล้ว ก็ถือว่าสำเร็จ
-      }
-
-      const u = state.users.find(x => x.id === meId());
-      if (u) u.pin = newPin;
-      saveToLocalCache();
-      state.busyModals.delete('modal-change-pin');
-      closeModal('modal-change-pin', { force: true });
-      showToast('เปลี่ยน PIN เรียบร้อยแล้ว กรุณาจำ PIN ใหม่ไว้สำหรับเข้าสู่ระบบครั้งถัดไป', 'success', 6000);
-    } catch (err) {
-      showToast(err.message, 'error');
-    } finally {
-      btn.disabled = false;
-      state.busyModals.delete('modal-change-pin');
-    }
-  };
-
-  /* ==========================================================================
-     17. MODAL SYSTEM HELPERS (stack, focus trap, custom confirm)
-     ========================================================================== */
-  const FOCUSABLE = 'a[href]:not(.hidden), button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
-  const topModalId = () => (state.modalStack.length ? state.modalStack[state.modalStack.length - 1].id : null);
-
-  const showModal = (modalId, { initialFocus } = {}) => {
-    const modal = $(modalId);
-    if (!modal) return;
-    if (!state.modalStack.some(m => m.id === modalId)) {
-      state.modalStack.push({ id: modalId, returnFocus: document.activeElement });
-    }
-    modal.classList.remove('hidden');
-    document.body.style.overflow = 'hidden';
-    requestAnimationFrame(() => {
-      const target = (initialFocus && modal.querySelector(initialFocus)) || modal.querySelector(FOCUSABLE);
-      if (target) target.focus({ preventScroll: true });
-    });
-  };
-
-  const closeModal = (modalId, { force = false } = {}) => {
-    if (!modalId) return;
-    if (!force && state.busyModals.has(modalId)) {
-      showToast('กรุณารอให้การบันทึกเสร็จสิ้นก่อน', 'warning');
-      return;
-    }
-    const modal = $(modalId);
-    if (!modal) return;
-    modal.classList.add('hidden');
-
-    const idx = state.modalStack.findIndex(m => m.id === modalId);
-    const entry = idx >= 0 ? state.modalStack.splice(idx, 1)[0] : null;
-    if (state.modalStack.length === 0) document.body.style.overflow = '';
-
-    if (modalId === 'modal-doc-viewer') resetViewer();
-    if (modalId === 'modal-tracking') state.trackingDocId = null;
-    if (modalId === 'modal-confirm' && state.confirmResolver) {
-      const resolve = state.confirmResolver;
-      state.confirmResolver = null;
-      resolve(false);
-    }
-
-    if (entry && entry.returnFocus && document.contains(entry.returnFocus) && typeof entry.returnFocus.focus === 'function') {
-      entry.returnFocus.focus({ preventScroll: true });
-    }
-  };
-
-  /** Elder-friendly confirm dialog (แทน window.confirm ที่ตัวเล็กและอ่านยาก) */
-  const confirmDialog = ({ title, message, confirmText = 'ยืนยัน', cancelText = 'ยกเลิก', tone = 'danger' }) => new Promise(resolve => {
-    if (state.confirmResolver) state.confirmResolver(false);
-    $('confirm-title').textContent = title;
-    $('confirm-message').textContent = message;
-    $('confirm-cancel-btn').textContent = cancelText;
-    const okBtn = $('confirm-ok-btn');
-    okBtn.textContent = confirmText;
-    const icon = $('confirm-icon');
-    if (tone === 'danger') {
-      okBtn.className = 'px-6 py-3.5 text-xl font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-2xl shadow-lg shadow-rose-600/30 transition cursor-pointer';
-      icon.className = 'w-14 h-14 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center text-2xl flex-shrink-0';
-      icon.innerHTML = '<i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>';
-    } else {
-      okBtn.className = 'px-6 py-3.5 text-xl font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-2xl shadow-lg shadow-amber-600/30 transition cursor-pointer';
-      icon.className = 'w-14 h-14 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center text-2xl flex-shrink-0';
-      icon.innerHTML = '<i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>';
-    }
-    state.confirmResolver = resolve;
-    showModal('modal-confirm', { initialFocus: '#confirm-cancel-btn' });
-  });
-
-  /* ==========================================================================
-     18. ACCESSIBILITY & FONT SIZING CONTROLS
+     17. FONT ACCESSIBILITY SIZER (ก / ก+ / ก++)
      ========================================================================== */
   const setFontScale = (scale) => {
-    if (!['sm', 'md', 'lg'].includes(scale)) scale = 'md';
+    const valid = ['sm', 'md', 'lg'].includes(scale) ? scale : 'md';
     document.documentElement.classList.remove('font-scale-sm', 'font-scale-md', 'font-scale-lg');
-    document.documentElement.classList.add(`font-scale-${scale}`);
-    localStorage.setItem(CONFIG.STORAGE_KEY_FONT, scale);
+    document.documentElement.classList.add(`font-scale-${valid}`);
+    localStorage.setItem(CONFIG.STORAGE_FONT, valid);
 
     ['sm', 'md', 'lg'].forEach(s => {
-      const btn = $(`font-size-${s}`);
-      if (!btn) return;
-      const active = s === scale;
-      btn.setAttribute('aria-pressed', String(active));
-      btn.classList.toggle('bg-white', active);
-      btn.classList.toggle('text-hqd-700', active);
-      btn.classList.toggle('shadow-sm', active);
-      btn.classList.toggle('text-slate-600', !active);
+      const active = s === valid;
+      const dBtn = $(`font-size-${s}`);
+      if (dBtn) {
+        dBtn.setAttribute('aria-pressed', String(active));
+        dBtn.classList.toggle('bg-white', active);
+        dBtn.classList.toggle('text-brand-700', active);
+        dBtn.classList.toggle('shadow-sm', active);
+        dBtn.classList.toggle('text-slate-600', !active);
+      }
+      document.querySelectorAll(`[data-font-mobile="${s}"]`).forEach(mBtn => {
+        mBtn.setAttribute('aria-pressed', String(active));
+        mBtn.classList.toggle('bg-white', active);
+        mBtn.classList.toggle('text-brand-700', active);
+        mBtn.classList.toggle('shadow-sm', active);
+        mBtn.classList.toggle('text-slate-600', !active);
+      });
     });
   };
 
   /* ==========================================================================
-     19. EVENT BINDINGS & APP INITIALIZATION
+     18. EVENT LISTENERS & INITIALIZATION
      ========================================================================== */
-  const initializeEventListeners = () => {
-    // --- 1. Login ---
-    $('login-form').addEventListener('submit', (e) => {
-      e.preventDefault();
-      login($('login-id').value, $('login-pin').value, $('login-remember') ? $('login-remember').checked : true);
-    });
+  const resetInboxFilters = () => {
+    if ($('inbox-search-input')) $('inbox-search-input').value = '';
+    if ($('inbox-type-filter')) $('inbox-type-filter').value = 'all';
+    if ($('inbox-priority-filter')) $('inbox-priority-filter').value = 'all';
+    if ($('inbox-sort-select')) $('inbox-sort-select').value = 'system';
+  };
 
-    $('toggle-pin-btn').addEventListener('click', () => {
-      const pinInput = $('login-pin');
-      const icon = $('toggle-pin-icon');
-      const show = pinInput.type === 'password';
-      pinInput.type = show ? 'text' : 'password';
-      icon.className = show ? 'fa-solid fa-eye-slash' : 'fa-solid fa-eye';
-    });
+  const resetManageDocFilters = () => {
+    if ($('manage-doc-search')) $('manage-doc-search').value = '';
+    if ($('manage-doc-type-filter')) $('manage-doc-type-filter').value = 'all';
+    if ($('manage-doc-target-filter')) $('manage-doc-target-filter').value = 'all';
+    if ($('manage-doc-state-filter')) $('manage-doc-state-filter').value = 'all';
+  };
 
-    // --- 2. Header & navigation ---
-    $('logout-btn').addEventListener('click', async () => {
-      const pending = getPendingAcks().filter(p => p.userId === meId()).length;
-      if (pending) {
-        const ok = await confirmDialog({
-          title: 'ยังมีข้อมูลรอส่ง',
-          message: `มีการรับทราบ ${pending} รายการที่ยังส่งไปยังเซิร์ฟเวอร์ไม่สำเร็จ\nระบบจะส่งให้อัตโนมัติเมื่อมีผู้เปิดเว็บนี้ในเครื่องนี้อีกครั้ง\nต้องการออกจากระบบหรือไม่?`,
+  const bindEvents = () => {
+    on('login-form', 'submit', handleLoginSubmit);
+
+    on('logout-btn', 'click', async () => {
+      const pending = getPendingAcks().filter(p => normId(p.userId) === normId(meId())).length;
+      if (pending > 0) {
+        const ok = await confirmModal({
+          title: 'มีรายการรับทราบรอซิงค์',
+          message: `มีรายการรับทราบ ${pending} เรื่องที่กำลังรอส่งขึ้น Google Sheets ท่านต้องการออกจากระบบเลยหรือไม่?`,
           confirmText: 'ออกจากระบบ',
           tone: 'warning'
         });
@@ -3298,289 +2988,309 @@
       }
       logout();
     });
-    $('tab-btn-docs').addEventListener('click', () => switchTab('docs'));
-    $('tab-btn-users').addEventListener('click', () => switchTab('users'));
-    $('open-change-pin-btn').addEventListener('click', openChangePinModal);
-    $('manual-refresh-btn').addEventListener('click', async () => {
+
+    on('manual-refresh-btn', 'click', async () => {
       const ok = await syncWithServer({ force: true });
-      showToast(ok ? 'อัปเดตข้อมูลล่าสุดเรียบร้อยแล้ว' : 'ยังเชื่อมต่อเซิร์ฟเวอร์ไม่ได้ กำลังใช้ข้อมูลในเครื่อง', ok ? 'success' : 'warning', 3000);
+      showToast(ok ? 'ซิงค์ข้อมูลล่าสุดจาก Google Sheets เรียบร้อยแล้ว' : 'ยังไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้', ok ? 'success' : 'warning', 2800);
     });
 
-    ['sm', 'md', 'lg'].forEach(s => $(`font-size-${s}`).addEventListener('click', () => setFontScale(s)));
-
-    // --- 3. Documents tab ---
-    ['pending', 'acked', 'all'].forEach(key => $(`doc-subtab-${key}`).addEventListener('click', () => switchDocSubTab(key)));
-
-    let searchTimer = null;
-    safeOn('doc-search-input', 'input', () => {
-      clearTimeout(searchTimer);
-      searchTimer = setTimeout(renderDocuments, 150);
-    });
-    safeOn('doc-status-filter', 'change', renderDocuments);
-    safeOn('doc-priority-filter', 'change', renderDocuments);
-    safeOn('doc-type-filter', 'change', renderDocuments);
-    safeOn('doc-target-filter', 'change', () => {
-      const tf = $('doc-target-filter');
-      const tuf = $('doc-target-user-filter');
-      const val = tf ? tf.value : '';
-      if (val !== 'individual' && val !== 'specific' && tuf) {
-        tuf.value = 'all';
-      }
-      renderDocuments();
-    });
-    safeOn('doc-target-user-filter', 'change', renderDocuments);
-    safeOn('reset-doc-filters-btn', 'click', () => {
-      resetDocFilters();
-      renderDocuments();
+    // Mode switcher buttons (Desktop & Mobile)
+    document.querySelectorAll('[data-mode]').forEach(btn => {
+      btn.addEventListener('click', () => switchWorkspaceMode(btn.getAttribute('data-mode')));
     });
 
-    $('admin-sort-buttons-wrapper').addEventListener('click', (e) => {
-      const btn = e.target.closest('.admin-sort-btn');
-      if (btn) setSystemSortOrder(btn.getAttribute('data-sort'));
-    });
-
-    // Document cards (event delegation — ผูกครั้งเดียว ไม่ต้องผูกใหม่ทุกครั้งที่ render)
-    $('docs-grid').addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-action]');
-      if (!btn) return;
-      const docId = btn.getAttribute('data-id');
-      const action = btn.getAttribute('data-action');
-      if (action === 'view') openDocumentViewer(docId);
-      else if (action === 'track') openTrackingModal(docId);
-      else if (action === 'delete') deleteDocument(docId);
-    });
-
-    $('docs-empty-state').addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-empty-action]');
-      if (!btn) return;
-      const action = btn.getAttribute('data-empty-action');
-      if (action === 'reset-filters') { resetDocFilters(); renderDocuments(); }
-      else if (action === 'go-acked') switchDocSubTab('acked');
-      else if (action === 'go-pending') switchDocSubTab('pending');
-      else if (action === 'create') openCreateDocModal();
-    });
-
-    $('docs-summary').addEventListener('click', (e) => {
-      const card = e.target.closest('[data-summary]');
-      if (!card) return;
-      const key = card.getAttribute('data-summary');
-      resetDocFilters();
-      if (key === 'near') { $('doc-status-filter').value = 'glow-yellow'; state.docSubTab = 'pending'; }
-      else if (key === 'overdue') { $('doc-status-filter').value = 'glow-red'; state.docSubTab = 'pending'; }
-      else state.docSubTab = key;
-      renderDocuments();
-      const grid = $('docs-grid');
-      if (grid) grid.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
-
-    // --- 4. Personnel tab ---
-    $('user-search-input').addEventListener('input', renderPersonnelManagement);
-    $('user-dept-filter').addEventListener('change', renderPersonnelManagement);
-    $('user-role-filter').addEventListener('change', renderPersonnelManagement);
-    $('open-add-user-modal-btn').addEventListener('click', () => openUserFormModal('add'));
-    $('export-report-csv-btn').addEventListener('click', exportSummaryReport);
-    $('user-mgmt-form').addEventListener('submit', handleUserFormSubmit);
-
-    $('users-table-body').addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-user-action]');
-      if (!btn || btn.disabled) return;
-      const userId = btn.getAttribute('data-id');
-      const action = btn.getAttribute('data-user-action');
-      if (action === 'toggle-role') toggleUserRole(userId);
-      else if (action === 'edit') { const u = state.users.find(x => x.id === userId); if (u) openUserFormModal('edit', u); }
-      else if (action === 'delete') deleteUser(userId);
-      else if (action === 'reset-pin') resetUserPin(userId);
-    });
-
-    // --- 5. Create document modal ---
-    $('open-create-doc-modal-btn').addEventListener('click', openCreateDocModal);
-    $('create-doc-form').addEventListener('submit', handleCreateDocumentSubmit);
-    $('doc-form-start-date').addEventListener('change', updateDateDisplays);
-    $('doc-form-end-date').addEventListener('change', updateDateDisplays);
-
-    document.querySelectorAll('input[name="targetType"]').forEach(radio => {
-      radio.addEventListener('change', () => {
-        const specific = radio.value === 'specific' && radio.checked;
-        $('specific-users-container').classList.toggle('hidden', !specific);
-        if (specific) renderTargetUsersGrid();
+    // Font scale controls
+    ['sm', 'md', 'lg'].forEach(s => {
+      on(`font-size-${s}`, 'click', () => setFontScale(s));
+      document.querySelectorAll(`[data-font-mobile="${s}"]`).forEach(b => {
+        b.addEventListener('click', () => setFontScale(s));
       });
     });
 
-    $('select-all-users-btn').addEventListener('click', () => {
-      state.selectedTargetUserIds = new Set(state.users.map(u => u.id));
-      renderTargetUsersGrid();
-    });
-    $('deselect-all-users-btn').addEventListener('click', () => {
-      state.selectedTargetUserIds.clear();
-      renderTargetUsersGrid();
-    });
-    $('modal-user-search-input').addEventListener('input', renderTargetUsersGrid);
-
-    $('target-users-grid').addEventListener('change', (e) => {
-      const cb = e.target.closest('.target-user-cb');
-      if (!cb) return;
-      if (cb.checked) state.selectedTargetUserIds.add(cb.value);
-      else state.selectedTargetUserIds.delete(cb.value);
-      cb.closest('.user-checkbox-card').classList.toggle('selected', cb.checked);
-      cb.closest('.user-checkbox-card').classList.toggle('border-slate-200', !cb.checked);
-      renderTargetDeptChips();
-      updateTargetCount();
+    // --- Inbox Events ---
+    document.querySelectorAll('[data-inbox-tab]').forEach(tab => {
+      tab.addEventListener('click', () => {
+        state.inboxTab = tab.getAttribute('data-inbox-tab');
+        renderPersonalInbox();
+      });
     });
 
-    $('target-dept-chips').addEventListener('click', (e) => {
-      const chip = e.target.closest('.dept-chip');
-      if (!chip) return;
-      const dept = chip.getAttribute('data-dept');
-      const ids = state.users.filter(u => (u.department || 'ไม่ระบุ') === dept).map(u => u.id);
-      const allSelected = ids.every(id => state.selectedTargetUserIds.has(id));
-      ids.forEach(id => (allSelected ? state.selectedTargetUserIds.delete(id) : state.selectedTargetUserIds.add(id)));
-      renderTargetUsersGrid();
+    on('inbox-kpi-grid', 'click', (e) => {
+      const card = e.target.closest('[data-inbox-kpi]');
+      if (!card) return;
+      const key = card.getAttribute('data-inbox-kpi');
+      resetInboxFilters();
+      if (key === 'read') state.inboxTab = 'read';
+      else if (key === 'urgent') {
+        state.inboxTab = 'unread';
+        $('inbox-sort-select').value = 'deadline';
+      } else {
+        state.inboxTab = 'unread';
+      }
+      renderPersonalInbox();
     });
 
-    // File upload: click, keyboard, drag & drop
+    let inboxTimer = null;
+    on('inbox-search-input', 'input', () => {
+      clearTimeout(inboxTimer);
+      inboxTimer = setTimeout(renderPersonalInbox, 120);
+    });
+    on('inbox-type-filter', 'change', renderPersonalInbox);
+    on('inbox-priority-filter', 'change', renderPersonalInbox);
+    on('inbox-sort-select', 'change', renderPersonalInbox);
+    on('inbox-reset-btn', 'click', () => { resetInboxFilters(); renderPersonalInbox(); });
+
+    on('inbox-docs-grid', 'click', (e) => {
+      const btn = e.target.closest('[data-open-doc]');
+      if (btn) openViewerDialog(btn.getAttribute('data-open-doc'));
+    });
+
+    on('inbox-empty-state', 'click', (e) => {
+      const btn = e.target.closest('[data-inbox-empty]');
+      if (!btn) return;
+      const act = btn.getAttribute('data-inbox-empty');
+      if (act === 'reset') { resetInboxFilters(); renderPersonalInbox(); }
+      if (act === 'go-read') { state.inboxTab = 'read'; renderPersonalInbox(); }
+    });
+
+    // --- Viewer Dialog Events ---
+    on('viewer-attachments-bar', 'click', (e) => {
+      const btn = e.target.closest('[data-viewer-att]');
+      if (!btn || !state.viewingDocId) return;
+      const idx = Number(btn.getAttribute('data-viewer-att'));
+      const doc = state.documents.find(d => d.id === state.viewingDocId);
+      if (doc) {
+        renderViewerAttachmentTabs(doc, idx);
+        renderViewerAttachmentContent(doc, idx);
+      }
+    });
+
+    on('viewer-action-slot', 'click', (e) => {
+      const btn = e.target.closest('#viewer-ack-btn');
+      if (btn && state.viewingDocId) {
+        acknowledgeCurrentDoc(state.viewingDocId);
+      }
+    });
+
+    // --- Manage Docs Workspace Events ---
+    on('open-create-doc-btn', 'click', () => openDocEditorModal('create'));
+    on('export-all-csv-btn', 'click', exportAllMatrixCsv);
+    on('admin-sort-default-select', 'change', (e) => handleDefaultSortChange(e.target.value));
+
+    document.querySelectorAll('[data-manage-tab]').forEach(tab => {
+      tab.addEventListener('click', () => {
+        state.manageSubTab = tab.getAttribute('data-manage-tab');
+        renderManageDocsWorkspace();
+      });
+    });
+
+    let manageSearchTimer = null;
+    on('manage-doc-search', 'input', () => {
+      clearTimeout(manageSearchTimer);
+      manageSearchTimer = setTimeout(renderAdminDocsList, 120);
+    });
+    on('manage-doc-type-filter', 'change', renderAdminDocsList);
+    on('manage-doc-target-filter', 'change', renderAdminDocsList);
+    on('manage-doc-state-filter', 'change', renderAdminDocsList);
+    on('manage-doc-reset-btn', 'click', () => { resetManageDocFilters(); renderAdminDocsList(); });
+
+    on('manage-docs-grid', 'click', (e) => {
+      const btn = e.target.closest('[data-admin-doc]');
+      if (!btn) return;
+      const act = btn.getAttribute('data-admin-doc');
+      const id = btn.getAttribute('data-id');
+      if (act === 'track') openDocTrackingDialog(id);
+      else if (act === 'view') openViewerDialog(id);
+      else if (act === 'edit') openDocEditorModal('edit', id);
+      else if (act === 'delete') handleDeleteDocument(id);
+    });
+
+    // Staff Tracking Sub-view Events
+    on('staff-track-search', 'input', renderStaffTrackingTable);
+    on('staff-track-dept-filter', 'change', renderStaffTrackingTable);
+    on('staff-track-status-filter', 'change', renderStaffTrackingTable);
+    on('staff-track-sort', 'change', renderStaffTrackingTable);
+    on('staff-track-tbody', 'click', (e) => {
+      const btn = e.target.closest('[data-open-person-track]');
+      if (btn) openPersonTrackingDialog(btn.getAttribute('data-open-person-track'));
+    });
+
+    // --- Create / Edit Document Form Events ---
+    on('doc-editor-form', 'submit', handleSaveDocumentSubmit);
+    on('doc-form-start-date', 'change', updateDocFormDateHints);
+    on('doc-form-end-date', 'change', updateDocFormDateHints);
+    on('clear-end-date-btn', 'click', () => {
+      $('doc-form-end-date').value = '';
+      updateDocFormDateHints();
+    });
+
     const dropZone = $('file-drop-zone');
-    const fileInput = $('doc-form-file');
-    dropZone.addEventListener('click', (e) => {
-      if (!e.target.closest('#remove-file-btn')) fileInput.click();
+    const fileInput = $('doc-file-input');
+    on(dropZone, 'click', () => fileInput.click());
+    on(dropZone, 'keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        fileInput.click();
+      }
     });
-    dropZone.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); }
-    });
-    fileInput.addEventListener('change', () => {
-      if (fileInput.files && fileInput.files[0]) processSelectedFile(fileInput.files[0]);
+    on(fileInput, 'change', () => {
+      if (fileInput.files && fileInput.files.length) addFilesToDraft(fileInput.files);
       fileInput.value = '';
     });
-    dropZone.addEventListener('dragover', (e) => {
+    on(dropZone, 'dragover', (e) => {
       e.preventDefault();
-      dropZone.classList.add('border-hqd-600', 'bg-hqd-50');
+      dropZone.classList.add('border-brand-600', 'bg-brand-50');
     });
-    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('border-hqd-600', 'bg-hqd-50'));
-    dropZone.addEventListener('drop', (e) => {
+    on(dropZone, 'dragleave', () => dropZone.classList.remove('border-brand-600', 'bg-brand-50'));
+    on(dropZone, 'drop', (e) => {
       e.preventDefault();
-      dropZone.classList.remove('border-hqd-600', 'bg-hqd-50');
-      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) processSelectedFile(e.dataTransfer.files[0]);
-    });
-    $('remove-file-btn').addEventListener('click', (e) => {
-      e.stopPropagation();
-      resetSelectedFile();
+      dropZone.classList.remove('border-brand-600', 'bg-brand-50');
+      if (e.dataTransfer && e.dataTransfer.files) addFilesToDraft(e.dataTransfer.files);
     });
 
-    // --- 6. Tracking modal ---
-    $('track-tab-ack-btn').addEventListener('click', () => switchTrackingTab('ack'));
-    $('track-tab-pending-btn').addEventListener('click', () => switchTrackingTab('pending'));
-    $('copy-unread-btn').addEventListener('click', copyUnreadReminder);
-    $('export-tracking-csv-btn').addEventListener('click', exportTrackingCsv);
-
-    // --- 7. Viewer acknowledge flow ---
-    $('viewer-confirm-checkbox').addEventListener('change', (e) => setAckButtonState(e.target.checked));
-    $('viewer-ack-action-container').addEventListener('click', (e) => {
-      const btn = e.target.closest('#viewer-ack-btn');
-      if (!btn || btn.disabled) return;
-      if (!$('viewer-confirm-checkbox').checked) {
-        showToast('กรุณาคลิกเลือกยืนยันว่าได้เปิดอ่านเอกสารเรียบร้อยแล้ว', 'warning');
-        return;
+    on('add-ext-link-btn', 'click', addExternalLinkToDraft);
+    on('ext-link-url', 'keydown', (e) => {
+      if (e.key === 'Enter' && !e.isComposing) {
+        e.preventDefault();
+        addExternalLinkToDraft();
       }
-      const docId = state.viewingDocId;
-      closeModal('modal-doc-viewer');
-      acknowledgeDocument(docId);
     });
 
-    // --- 8. Change PIN & confirm dialog ---
-    $('change-pin-form').addEventListener('submit', handleChangePinSubmit);
-    $('confirm-ok-btn').addEventListener('click', () => {
+    on('attachments-list', 'click', (e) => {
+      const btn = e.target.closest('[data-remove-att]');
+      if (!btn) return;
+      const idx = Number(btn.getAttribute('data-remove-att'));
+      state.draftAttachments.splice(idx, 1);
+      renderDraftAttachments();
+    });
+
+    document.querySelectorAll('input[name="docTargetType"]').forEach(r => {
+      r.addEventListener('change', () => {
+        const spec = r.value === 'specific' && r.checked;
+        $('specific-recipients-panel').classList.toggle('hidden', !spec);
+        if (spec) renderRecipientSelector();
+      });
+    });
+
+    on('recipient-search-input', 'input', renderRecipientSelector);
+    on('recipient-select-all', 'click', () => {
+      state.selectedRecipientIds = new Set(state.users.map(u => u.id));
+      renderRecipientSelector();
+    });
+    on('recipient-clear-all', 'click', () => {
+      state.selectedRecipientIds.clear();
+      renderRecipientSelector();
+    });
+    on('recipient-users-grid', 'change', (e) => {
+      const cb = e.target.closest('.recipient-cb');
+      if (!cb) return;
+      if (cb.checked) state.selectedRecipientIds.add(cb.value);
+      else state.selectedRecipientIds.delete(cb.value);
+      renderRecipientSelector();
+    });
+    on('recipient-dept-chips', 'click', (e) => {
+      const chip = e.target.closest('[data-dept-chip]');
+      if (!chip) return;
+      const dept = chip.getAttribute('data-dept-chip');
+      const ids = state.users.filter(u => u.department === dept).map(u => u.id);
+      const allIn = ids.every(id => state.selectedRecipientIds.has(id));
+      ids.forEach(id => (allIn ? state.selectedRecipientIds.delete(id) : state.selectedRecipientIds.add(id)));
+      renderRecipientSelector();
+    });
+
+    // --- Per-Doc & Per-Person Tracking Dialog Events ---
+    document.querySelectorAll('[data-doc-track-tab]').forEach(tab => {
+      tab.addEventListener('click', () => {
+        state.docTrackTab = tab.getAttribute('data-doc-track-tab');
+        renderDocTrackingDialog();
+      });
+    });
+    on('doc-track-search', 'input', renderDocTrackingDialog);
+    on('copy-doc-unread-btn', 'click', copyDocUnreadList);
+    on('export-single-doc-csv-btn', 'click', exportSingleDocCsv);
+
+    document.querySelectorAll('[data-person-track-tab]').forEach(tab => {
+      tab.addEventListener('click', () => {
+        state.personTrackTab = tab.getAttribute('data-person-track-tab');
+        renderPersonTrackingDialog();
+      });
+    });
+    on('person-track-list', 'click', (e) => {
+      const btn = e.target.closest('[data-open-doc]');
+      if (btn) openViewerDialog(btn.getAttribute('data-open-doc'));
+    });
+    on('copy-person-reminder-btn', 'click', copyPersonUnreadReminder);
+
+    // --- Super Admin User Management Events ---
+    on('open-add-user-btn', 'click', () => openUserEditorDialog('add'));
+    on('user-editor-form', 'submit', handleSaveUserSubmit);
+    on('user-mgmt-search', 'input', renderManageUsersWorkspace);
+    on('user-mgmt-dept-filter', 'change', renderManageUsersWorkspace);
+    on('user-mgmt-role-filter', 'change', renderManageUsersWorkspace);
+
+    on('admin-roster-panel', 'click', (e) => {
+      const btn = e.target.closest('[data-quick-demote]');
+      if (btn) changeUserRole(btn.getAttribute('data-quick-demote'), 'user');
+    });
+
+    on('users-mgmt-tbody', 'change', (e) => {
+      const sel = e.target.closest('[data-role-select]');
+      if (sel) changeUserRole(sel.getAttribute('data-role-select'), sel.value);
+    });
+
+    on('users-mgmt-tbody', 'click', (e) => {
+      const btn = e.target.closest('[data-user-cmd]');
+      if (!btn || btn.disabled) return;
+      const cmd = btn.getAttribute('data-user-cmd');
+      const id = btn.getAttribute('data-id');
+      if (cmd === 'edit') openUserEditorDialog('edit', id);
+      if (cmd === 'delete') handleDeleteUser(id);
+    });
+
+    // --- Confirm Dialog Buttons ---
+    on('confirm-accept-btn', 'click', () => {
       const resolve = state.confirmResolver;
       state.confirmResolver = null;
-      closeModal('modal-confirm');
+      closeDialog('dialog-confirm', { force: true });
       if (resolve) resolve(true);
     });
-    $('confirm-cancel-btn').addEventListener('click', () => closeModal('modal-confirm'));
+    on('confirm-cancel-btn', 'click', () => closeDialog('dialog-confirm', { force: true }));
 
-    // --- 9. Modal close triggers (X button, overlay click, Escape, focus trap) ---
-    document.querySelectorAll('.modal-close-btn').forEach(btn => {
-      btn.addEventListener('click', () => closeModal(btn.getAttribute('data-modal')));
-    });
-    document.querySelectorAll('.modal-overlay').forEach(modal => {
-      modal.addEventListener('mousedown', (e) => {
-        if (e.target === modal) modal.dataset.overlayDown = '1';
-      });
-      modal.addEventListener('click', (e) => {
-        // ปิดเมื่อคลิกพื้นหลังจริงๆ เท่านั้น (กันปิดโดยไม่ตั้งใจตอนลากเลือกข้อความ)
-        if (e.target === modal && modal.dataset.overlayDown === '1') closeModal(modal.id);
-        modal.dataset.overlayDown = '';
-      });
-    });
-
-    document.addEventListener('keydown', (e) => {
-      const top = topModalId();
-      if (!top) return;
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        closeModal(top);
-        return;
-      }
-      if (e.key === 'Tab') {
-        const modal = $(top);
-        const items = Array.from(modal.querySelectorAll(FOCUSABLE)).filter(el => el.offsetParent !== null);
-        if (!items.length) return;
-        const first = items[0];
-        const last = items[items.length - 1];
-        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-        else if (!modal.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
-      }
-    });
-
-    // --- 10. Connectivity & lifecycle ---
+    // --- Lifecycle & Online Sync ---
     window.addEventListener('online', () => {
-      showToast('เชื่อมต่ออินเทอร์เน็ตแล้ว กำลังส่งข้อมูลที่ค้างอยู่...', 'info', 3000);
+      showToast('กลับมาออนไลน์แล้ว กำลังซิงค์ข้อมูล...', 'info', 2500);
       syncWithServer({ force: true });
     });
-    window.addEventListener('offline', () => updateSyncIndicator('error', 'ไม่มีอินเทอร์เน็ต'));
+    window.addEventListener('offline', () => updateSyncUi('error', 'ไม่มีอินเทอร์เน็ต'));
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && state.currentUser) syncWithServer();
+      if (document.visibilityState === 'visible') syncWithServer();
     });
     window.addEventListener('beforeunload', (e) => {
-      if (state.busyModals.size > 0) {
+      if (state.busyDialogs.size > 0) {
         e.preventDefault();
         e.returnValue = '';
       }
     });
   };
 
-  /**
-   * Main Application Bootstrap
-   */
   const init = () => {
-    // 1. Load saved font size preference
-    setFontScale(localStorage.getItem(CONFIG.STORAGE_KEY_FONT) || 'md');
-
-    // 2. Load Local Cache immediately (0-second render latency)
-    loadFromLocalCache();
-    state.dataSignature = computeSignature();
-
-    // 3. Setup all event listeners
-    initializeEventListeners();
-
-    // 4. Render initial view (SPA, no reload)
-    renderAppView();
-    updateSyncIndicator(navigator.onLine === false ? 'error' : 'success', navigator.onLine === false ? 'ไม่มีอินเทอร์เน็ต' : 'ข้อมูลในเครื่อง');
-
-    // 5. Trigger Background Server Sync (GAS Two-Way Sync)
+    setFontScale(localStorage.getItem(CONFIG.STORAGE_FONT) || 'md');
+    loadInitialState();
+    setupDialogs();
+    bindEvents();
+    renderShell();
     syncWithServer({ force: true });
 
-    // 6. Periodic Background Sync — เฉพาะตอนเปิดหน้าจออยู่ เพื่อลดภาระ Apps Script
     setInterval(() => {
-      if (state.currentUser && document.visibilityState === 'visible') syncWithServer();
-      // รีเฟรชสถานะวันครบกำหนดเมื่อข้ามเที่ยงคืน
-      else if (state.currentUser) renderCurrentTab();
+      if (document.visibilityState === 'visible') {
+        syncWithServer();
+      }
     }, CONFIG.SYNC_INTERVAL_MS);
   };
 
-  // Run on DOM Ready
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init);
   } else {
     init();
   }
-
 })();
