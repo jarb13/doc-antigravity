@@ -201,6 +201,10 @@ function doPost(e) {
       return jsonResponse_(handleUploadFile_(payload, actorId));
     }
 
+    if (action === 'findUploadedFile') {
+      return jsonResponse_(handleFindUploadedFile_(payload, actorId));
+    }
+
     if (action === 'saveDocument' || action === 'addDocument') {
       return withLock_(function() {
         return jsonResponse_(handleSaveDocument_(payload, actorId));
@@ -310,6 +314,9 @@ function handleUploadFile_(payload, actorId) {
     const folder = DriveApp.getFolderById(DRIVE_FOLDER_ID);
     const file = folder.createFile(blob);
     file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    if (data.uploadTag) {
+      file.setDescription('hqd_upload:' + String(data.uploadTag).trim());
+    }
 
     return {
       status: 'success',
@@ -331,6 +338,48 @@ function handleUploadFile_(payload, actorId) {
       message: 'อัปโหลดไฟล์เข้า Google Drive ไม่สำเร็จ (กรุณาตรวจสอบว่ากด Run ฟังก์ชัน setupSystem ใน Apps Script แล้ว): ' + driveErr.toString()
     };
   }
+}
+
+function handleFindUploadedFile_(payload, actorId) {
+  const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  ensureSheetsExist_(ss);
+  const users = readUsersFromSheet_(ss.getSheetByName('Users'));
+  requireRole_(users, actorId, ['admin', 'superadmin']);
+
+  const fileName = String(payload.fileName || '').trim();
+  const uploadTag = String(payload.uploadTag || '').trim();
+  if (!fileName || !uploadTag) {
+    return { status: 'not_found', version: API_VERSION };
+  }
+
+  const folder = DriveApp.getFolderById(DRIVE_FOLDER_ID);
+  const files = folder.getFilesByName(fileName);
+  const expectedDesc = 'hqd_upload:' + uploadTag;
+
+  while (files.hasNext()) {
+    const f = files.next();
+    if (f.isTrashed()) continue;
+    if (String(f.getDescription() || '') === expectedDesc) {
+      try {
+        f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+      } catch (e) { /* ignore sharing check error */ }
+      return {
+        status: 'success',
+        version: API_VERSION,
+        attachment: {
+          id: 'att_' + f.getId(),
+          name: f.getName(),
+          url: f.getUrl(),
+          driveFileId: f.getId(),
+          mimeType: f.getMimeType(),
+          size: f.getSize(),
+          kind: 'drive'
+        }
+      };
+    }
+  }
+
+  return { status: 'not_found', version: API_VERSION };
 }
 
 function handleSaveDocument_(payload, actorId) {
@@ -465,6 +514,7 @@ function handleSaveDocument_(payload, actorId) {
           keepCreatedBy,
           keepCreatedAt
         ]]);
+        SpreadsheetApp.flush();
 
         const updatedDocs = readDocsFromSheet_(docSheet, users);
         const updatedDoc = updatedDocs.filter(function(d) { return d.id === targetDocId; })[0];
@@ -509,6 +559,7 @@ function handleSaveDocument_(payload, actorId) {
     createdByText,
     nowIso
   ]]);
+  SpreadsheetApp.flush();
 
   const createdDocs = readDocsFromSheet_(docSheet, users);
   const createdDoc = createdDocs.filter(function(d) { return d.id === docId; })[0];
@@ -554,6 +605,7 @@ function handleDeleteDocument_(payload, actorId) {
       if (legacyId) trashDriveFileSafe_(legacyId);
 
       docSheet.deleteRow(i + 2);
+      SpreadsheetApp.flush();
       return {
         status: 'success',
         version: API_VERSION,
@@ -605,6 +657,7 @@ function handleAcknowledge_(payload) {
       // เขียนลงคอลัมน์ 11 (AckUsers) และ 12 (AckDetailsJSON) แบบระบุตำแหน่งชัดเจน 100%
       docSheet.getRange(rowNum, 11).setNumberFormat('@').setValue(currentAckList.join(','));
       docSheet.getRange(rowNum, 12).setValue(JSON.stringify(currentDetails));
+      SpreadsheetApp.flush();
 
       return {
         status: 'success',
@@ -655,6 +708,7 @@ function handleSaveUser_(payload, actorId) {
     userSheet.getRange(newRow, 1, 1, USER_HEADERS.length).setValues([[
       staffId, name, department, role, email, nowIso
     ]]);
+    SpreadsheetApp.flush();
     return {
       status: 'success',
       version: API_VERSION,
@@ -682,6 +736,7 @@ function handleSaveUser_(payload, actorId) {
       userSheet.getRange(rowNum, 1, 1, USER_HEADERS.length).setValues([[
         target.id, name, department, role, email, nowIso
       ]]);
+      SpreadsheetApp.flush();
       return {
         status: 'success',
         version: API_VERSION,
@@ -721,6 +776,7 @@ function handleUpdateUserRole_(payload, actorId) {
       const rowNum = i + 2;
       userSheet.getRange(rowNum, 4).setValue(newRole);
       userSheet.getRange(rowNum, 6).setValue(new Date().toISOString());
+      SpreadsheetApp.flush();
       return {
         status: 'success',
         version: API_VERSION,
@@ -761,6 +817,7 @@ function handleDeleteUser_(payload, actorId) {
   for (let i = 0; i < rows.length; i++) {
     if (normId_(rows[i][0]) === normId_(targetId)) {
       userSheet.deleteRow(i + 2);
+      SpreadsheetApp.flush();
       return { status: 'success', version: API_VERSION, message: 'ลบรายชื่อบุคลากรเรียบร้อยแล้ว' };
     }
   }
@@ -778,6 +835,7 @@ function handleUpdateConfig_(payload, actorId) {
   const data = payload.data || {};
   const sortOrder = String(data.documentSortOrder || 'date-desc').trim();
   setConfigValue_(configSheet, 'documentSortOrder', sortOrder);
+  SpreadsheetApp.flush();
 
   return {
     status: 'success',

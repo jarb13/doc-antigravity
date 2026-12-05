@@ -81,7 +81,7 @@
             id="login-id"
             name="staffId"
             required
-            placeholder="เช่น 020482"
+            placeholder="เช่น 000xxx"
             autocomplete="username"
             autocorrect="off"
             autocapitalize="none"
@@ -236,12 +236,22 @@
       </div>
     </header>
 
-    <!-- Super Admin Notice when Apps Script has not been updated to v4 yet -->
+    <!-- Admin / Super Admin Notice when Apps Script Web App deployment has not been updated to v4 yet -->
     <div id="gas-upgrade-banner" class="hidden bg-amber-50 border-b border-amber-200">
       <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex flex-wrap items-center justify-between gap-2 text-sm text-amber-900">
-        <div class="flex items-center gap-2">
-          <i class="fa-solid fa-circle-info text-amber-600" aria-hidden="true"></i>
-          <span>ตรวจพบว่า Google Apps Script หลังบ้านยังเป็นเวอร์ชันเก่า กรุณานำโค้ดจากไฟล์ <strong>Code.gs</strong> ไปวางใน Apps Script แล้วกด Run <strong>setupSystem</strong> เพื่อเปิดใช้งานฟีเจอร์แนบหลายไฟล์และสิทธิ์ 3 ระดับอย่างสมบูรณ์</span>
+        <div class="flex items-start sm:items-center gap-2 min-w-0">
+          <i class="fa-solid fa-circle-info text-amber-600 mt-0.5 sm:mt-0 shrink-0" aria-hidden="true"></i>
+          <span>Web App URL ของ Google Apps Script ยังชี้ไปที่โค้ดเวอร์ชันเก่า (ทำให้แก้ไขสิทธิ์/บันทึกเรียงลำดับ/อัปโหลดไม่ได้) — กรุณาไปที่ Apps Script &gt; <strong>Deploy &gt; Manage deployments &gt; แก้ไข (ดินสอ) &gt; เลือก New version &gt; Deploy</strong></span>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button type="button" id="recheck-gas-btn"
+            class="px-3 py-1 rounded-lg bg-white hover:bg-amber-100 border border-amber-300 text-amber-900 font-semibold text-xs cursor-pointer min-h-[34px]">
+            ตรวจสอบอีกครั้ง
+          </button>
+          <button type="button" id="open-gas-url-settings-btn" data-superadmin-only="true"
+            class="hidden px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs cursor-pointer min-h-[34px]">
+            เปลี่ยน Web App URL
+          </button>
         </div>
       </div>
     </div>
@@ -635,6 +645,39 @@
 
         </div>
 
+        <!-- Super Admin Apps Script Connection & URL Panel -->
+        <details id="gas-connection-panel" class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
+          <summary class="flex flex-wrap items-center justify-between gap-2 cursor-pointer select-none list-none font-semibold text-slate-800 text-sm sm:text-base">
+            <span class="inline-flex items-center gap-2">
+              <i class="fa-solid fa-plug text-brand-600" aria-hidden="true"></i>
+              <span>การเชื่อมต่อ Google Apps Script หลังบ้าน</span>
+            </span>
+            <span id="gas-version-badge" class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200">
+              รอตรวจสอบเวอร์ชัน
+            </span>
+          </summary>
+
+          <div class="mt-4 pt-4 border-t border-slate-100 space-y-3">
+            <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
+              หากท่านกดสร้าง Deployment ใหม่ใน Google Apps Script (ได้ URL ใหม่) สามารถนำ Web App URL (`/exec`) มาวางทดสอบและใช้งานได้ทันที หรือหากแก้ไข Deployment เดิมเป็น <strong>New version</strong> แล้วให้กด "ทดสอบและบันทึก URL" เพื่อตรวจสอบการเชื่อมต่อ
+            </p>
+            <div class="flex flex-col sm:flex-row gap-2">
+              <label for="gas-url-input" class="visually-hidden">Google Apps Script Web App URL</label>
+              <input type="url" id="gas-url-input" placeholder="https://script.google.com/macros/s/.../exec"
+                autocorrect="off" autocapitalize="none" spellcheck="false"
+                class="flex-1 px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white text-xs sm:text-sm outline-none focus:border-brand-600" />
+              <button type="button" id="save-gas-url-btn"
+                class="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs sm:text-sm font-semibold cursor-pointer shrink-0">
+                ทดสอบและบันทึก URL
+              </button>
+              <button type="button" id="reset-gas-url-btn"
+                class="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-semibold cursor-pointer shrink-0">
+                ใช้ค่าเริ่มต้น
+              </button>
+            </div>
+          </div>
+        </details>
+
       </section>
 
     </main>
@@ -788,25 +831,41 @@
           </fieldset>
 
           <div class="sm:col-span-6 md:col-span-3">
-            <label for="doc-form-start-date" class="block text-sm font-semibold text-slate-800 mb-1.5">
-              วันที่เริ่มเวียน <span class="text-rose-600" aria-hidden="true">*</span>
+            <label for="doc-form-start-date-display" class="block text-sm font-semibold text-slate-800 mb-1.5">
+              วันที่เริ่มเวียน (ว/ด/ป) <span class="text-rose-600" aria-hidden="true">*</span>
             </label>
-            <input type="date" id="doc-form-start-date" name="startDate" required
-              class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm outline-none focus:border-brand-600" />
+            <div class="relative">
+              <input type="text" id="doc-form-start-date-display" inputmode="numeric" placeholder="วว/ดด/ปปปป"
+                autocomplete="off" required aria-describedby="doc-start-thai"
+                class="w-full pl-3 pr-10 py-2 rounded-xl border border-slate-300 bg-white text-sm outline-none focus:border-brand-600" />
+              <button type="button" id="doc-start-picker-btn" aria-label="เลือกวันที่เริ่มเวียนจากปฏิทิน"
+                class="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg text-slate-500 hover:text-brand-700 hover:bg-slate-100 flex items-center justify-center cursor-pointer min-h-0">
+                <i class="fa-regular fa-calendar" aria-hidden="true"></i>
+              </button>
+              <input type="date" id="doc-form-start-date" name="startDate" tabindex="-1" aria-hidden="true" class="date-picker-proxy" />
+            </div>
             <p id="doc-start-thai" class="text-xs text-slate-500 mt-1">-</p>
           </div>
 
           <div class="sm:col-span-6 md:col-span-4">
             <div class="flex items-center justify-between mb-1.5">
-              <label for="doc-form-end-date" class="text-sm font-semibold text-slate-800">
-                วันครบกำหนด <span class="text-xs font-normal text-slate-500">(เว้นว่างได้)</span>
+              <label for="doc-form-end-date-display" class="text-sm font-semibold text-slate-800">
+                วันครบกำหนด (ว/ด/ป) <span class="text-xs font-normal text-slate-500">(เว้นว่างได้)</span>
               </label>
               <button type="button" id="clear-end-date-btn" class="text-xs text-slate-500 hover:text-rose-600 font-medium cursor-pointer min-h-0 py-0">
                 ล้างวันครบกำหนด
               </button>
             </div>
-            <input type="date" id="doc-form-end-date" name="endDate"
-              class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm outline-none focus:border-brand-600" />
+            <div class="relative">
+              <input type="text" id="doc-form-end-date-display" inputmode="numeric" placeholder="วว/ดด/ปปปป"
+                autocomplete="off" aria-describedby="doc-end-thai"
+                class="w-full pl-3 pr-10 py-2 rounded-xl border border-slate-300 bg-white text-sm outline-none focus:border-brand-600" />
+              <button type="button" id="doc-end-picker-btn" aria-label="เลือกวันครบกำหนดจากปฏิทิน"
+                class="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg text-slate-500 hover:text-brand-700 hover:bg-slate-100 flex items-center justify-center cursor-pointer min-h-0">
+                <i class="fa-regular fa-calendar" aria-hidden="true"></i>
+              </button>
+              <input type="date" id="doc-form-end-date" name="endDate" tabindex="-1" aria-hidden="true" class="date-picker-proxy" />
+            </div>
             <p id="doc-end-thai" class="text-xs text-slate-500 mt-1">ไม่กำหนดวันสิ้นสุด</p>
           </div>
         </div>
@@ -826,7 +885,7 @@
             <input type="file" id="doc-file-input" accept=".pdf,image/*" multiple class="visually-hidden" />
             <i class="fa-solid fa-cloud-arrow-up text-2xl text-brand-600 mb-1" aria-hidden="true"></i>
             <div class="text-sm font-semibold text-slate-800">คลิกเลือกไฟล์ หรือลากไฟล์มาวางที่นี่ (เลือกได้หลายไฟล์)</div>
-            <div class="text-xs text-slate-500 mt-0.5">รองรับ PDF, JPG, PNG (ไม่เกิน 10 MB ต่อไฟล์ — หากไฟล์ใหญ่กว่านี้สามารถวางลิงก์ด้านล่างแทนได้)</div>
+            <div class="text-xs text-slate-500 mt-0.5">รองรับ PDF, JPG, PNG (ไม่เกิน 20 MB ต่อไฟล์ — หากไฟล์ใหญ่กว่านี้สามารถวางลิงก์ด้านล่างแทนได้)</div>
           </div>
 
           <!-- External Link Input Row -->

@@ -32,12 +32,13 @@
     STORAGE_OPENED: 'HQD_V4_OPENED_DOCS',
     STORAGE_PENDING_ACKS: 'HQD_V4_PENDING_ACKS',
     STORAGE_MODE: 'HQD_V4_ACTIVE_MODE',
+    STORAGE_GAS_URL: 'HQD_V4_GAS_URL_OVERRIDE',
 
     SYNC_INTERVAL_MS: 45000,
     MIN_SYNC_GAP_MS: 6000,
     REQUEST_TIMEOUT_MS: 30000,
-    UPLOAD_TIMEOUT_MS: 120000,
-    MAX_FILE_MB: 10,
+    UPLOAD_TIMEOUT_MS: 240000,
+    MAX_FILE_MB: 20,
     NEAR_DEADLINE_DAYS: 3,
     PENDING_ACK_TTL_MS: 14 * 24 * 60 * 60 * 1000,
   };
@@ -269,6 +270,43 @@
     if (!ymd) return 'ไม่กำหนดวันสิ้นสุด';
     const [y, m, d] = ymd.split('-').map(Number);
     return `${d} ${THAI_MONTHS[m - 1]} ${y + 543}`;
+  };
+
+  /** Convert 'YYYY-MM-DD' to 'DD/MM/BBBB' (Buddhist Era) */
+  const formatDDMMYYYY = (val) => {
+    const ymd = normalizeDate(val);
+    if (!ymd) return '';
+    const [y, m, d] = ymd.split('-').map(Number);
+    return `${pad2(d)}/${pad2(m)}/${y + 543}`;
+  };
+
+  /** Parse 'DD/MM/YYYY' (BE or CE) or 'YYYY-MM-DD' -> 'YYYY-MM-DD', '' if blank, or null if invalid */
+  const parseDDMMYYYY = (raw) => {
+    const s = String(raw === null || raw === undefined ? '' : raw).trim();
+    if (!s) return '';
+
+    let day, month, year;
+    let m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+    if (m) {
+      day = Number(m[1]);
+      month = Number(m[2]);
+      year = Number(m[3]);
+    } else {
+      m = s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/);
+      if (!m) return null;
+      year = Number(m[1]);
+      month = Number(m[2]);
+      day = Number(m[3]);
+    }
+
+    if (year >= 2400) year -= 543;
+    if (year < 1900 || year > 2200 || month < 1 || month > 12 || day < 1 || day > 31) return null;
+
+    const check = new Date(year, month - 1, day);
+    if (check.getFullYear() !== year || check.getMonth() !== month - 1 || check.getDate() !== day) {
+      return null;
+    }
+    return `${year}-${pad2(month)}-${pad2(day)}`;
   };
 
   const formatThaiDateTime = (val) => {
@@ -603,6 +641,22 @@
     return users;
   };
 
+  const repairShiftedLegacyUser = (raw, apiVersion) => {
+    if (!raw || apiVersion >= 4) return raw;
+    const maybeRole = String(raw.department || '').trim().toLowerCase();
+    const maybeName = String(raw.pin || '').trim();
+    if (['user', 'admin', 'superadmin'].includes(maybeRole) && maybeName && !/^\d+$/.test(maybeName)) {
+      return {
+        id: raw.id,
+        name: maybeName,
+        department: raw.name || '',
+        role: maybeRole,
+        email: raw.role || ''
+      };
+    }
+    return raw;
+  };
+
   const normalizeUser = (u) => {
     if (!u) return null;
     const id = padStaffId(u.id);
@@ -738,11 +792,21 @@
     }
   }
 
-  const apiPost = async (action, payload = {}, { timeout = CONFIG.REQUEST_TIMEOUT_MS } = {}) => {
+  const getGasApiUrl = () => {
+    try {
+      const saved = String(localStorage.getItem(CONFIG.STORAGE_GAS_URL) || '').trim();
+      if (/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(saved)) {
+        return saved;
+      }
+    } catch { /* ignore */ }
+    return CONFIG.GAS_API_URL;
+  };
+
+  const apiPost = async (action, payload = {}, { timeout = CONFIG.REQUEST_TIMEOUT_MS, url = '' } = {}) => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeout);
     try {
-      const res = await fetch(CONFIG.GAS_API_URL, {
+      const res = await fetch(url || getGasApiUrl(), {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({ action, actorId: meId(), ...payload }),
@@ -829,10 +893,13 @@
           await flushPendingAcks();
           const res = await apiPost('getAppData');
           if (res && res.status === 'success' && res.data) {
-            state.serverApiVersion = Number(res.version || 3);
+            const apiVersion = Number(res.version || 3);
+            state.serverApiVersion = apiVersion;
 
             if (Array.isArray(res.data.users) && res.data.users.length > 0) {
-              state.users = ensureBootstrapSuperAdmin(res.data.users.map(normalizeUser).filter(Boolean));
+              state.users = ensureBootstrapSuperAdmin(
+                res.data.users.map(u => normalizeUser(repairShiftedLegacyUser(u, apiVersion))).filter(Boolean)
+              );
             }
 
             if (Array.isArray(res.data.docs)) {
@@ -1091,7 +1158,6 @@
     sessionStorage.setItem(CONFIG.STORAGE_MODE, 'inbox');
 
     renderShell();
-    showToast(`สวัสดีคุณ ${user.name}`, 'success', 3200);
     syncWithServer({ force: true });
   };
 
@@ -1121,11 +1187,30 @@
     const cleanFirstChar = u.name.replace(/^(นาย|นางสาว|นาง|น\.ส\.|ดร\.|นพ\.|พญ\.)\s*/, '').charAt(0) || 'บ';
     $('header-avatar-initial').textContent = cleanFirstChar;
 
-    // Show upgrade banner only to Super Admin when backend GAS is still < v4
+    // Show upgrade banner to Admin & Super Admin when backend GAS deployment is still < v4
     const banner = $('gas-upgrade-banner');
     if (banner) {
-      const outdated = state.serverApiVersion !== null && state.serverApiVersion < 4 && isSuperAdmin();
+      const outdated = state.serverApiVersion !== null && state.serverApiVersion < 4 && canManageDocs();
       banner.classList.toggle('hidden', !outdated);
+    }
+
+    const verBadge = $('gas-version-badge');
+    if (verBadge) {
+      if (state.serverApiVersion === null) {
+        verBadge.textContent = 'รอตรวจสอบเวอร์ชัน';
+        verBadge.className = 'px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200';
+      } else if (state.serverApiVersion >= 4) {
+        verBadge.textContent = `API v${state.serverApiVersion}.0 พร้อมใช้งาน`;
+        verBadge.className = 'px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200';
+      } else {
+        verBadge.textContent = 'ตรวจพบสคริปต์เวอร์ชันเก่า (ยังไม่ Deploy New version)';
+        verBadge.className = 'px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-300';
+      }
+    }
+
+    const gasInput = $('gas-url-input');
+    if (gasInput && document.activeElement !== gasInput) {
+      gasInput.value = getGasApiUrl();
     }
   };
 
@@ -2017,12 +2102,58 @@
     }
 
     $('target-all-count-hint').textContent = `(${state.users.length} คน)`;
+    $('doc-form-start-date-display').setCustomValidity('');
+    $('doc-form-end-date-display').setCustomValidity('');
+    $('doc-form-start-date-display').value = formatDDMMYYYY($('doc-form-start-date').value);
+    $('doc-form-end-date-display').value = formatDDMMYYYY($('doc-form-end-date').value);
     updateDocFormDateHints();
     renderDraftAttachments();
     renderRecipientSelector();
     setDocSaveBusy(false);
 
     openDialog('dialog-doc-form');
+  };
+
+  const syncDateFieldFromDisplay = (displayId, nativeId, { required = false } = {}) => {
+    const disp = $(displayId);
+    const nat = $(nativeId);
+    if (!disp || !nat) return true;
+    const raw = disp.value.trim();
+    if (!raw) {
+      nat.value = '';
+      if (required) {
+        disp.setCustomValidity('กรุณากรอกวันที่ในรูปแบบ วัน/เดือน/ปี (เช่น 05/12/2569)');
+        updateDocFormDateHints();
+        return false;
+      }
+      disp.setCustomValidity('');
+      updateDocFormDateHints();
+      return true;
+    }
+    const parsed = parseDDMMYYYY(raw);
+    if (!parsed) {
+      disp.setCustomValidity('รูปแบบวันที่ไม่ถูกต้อง กรุณากรอกเป็น วัน/เดือน/ปี เช่น 05/12/2569');
+      updateDocFormDateHints();
+      return false;
+    }
+    disp.setCustomValidity('');
+    nat.value = parsed;
+    disp.value = formatDDMMYYYY(parsed);
+    updateDocFormDateHints();
+    return true;
+  };
+
+  const openNativeDatePicker = (nativeId) => {
+    const el = $(nativeId);
+    if (!el) return;
+    try {
+      if (typeof el.showPicker === 'function') {
+        el.showPicker();
+        return;
+      }
+    } catch { /* fallback below */ }
+    el.focus();
+    el.click();
   };
 
   const updateDocFormDateHints = () => {
@@ -2035,7 +2166,7 @@
     } else {
       $('doc-end-thai').textContent = 'ไม่กำหนดวันสิ้นสุด (แจ้งเพื่อทราบทั่วไป)';
     }
-    if (sVal) $('doc-form-end-date').min = sVal;
+    $('doc-form-end-date').min = sVal || '';
   };
 
   const addFilesToDraft = (fileList) => {
@@ -2213,14 +2344,28 @@
       $('doc-form-title').focus();
       return;
     }
-    if (!startDate) {
-      showToast('กรุณาระบุวันที่เริ่มเวียน', 'warning');
-      $('doc-form-start-date').focus();
+    if (!syncDateFieldFromDisplay('doc-form-start-date-display', 'doc-form-start-date', { required: true })) {
+      $('doc-form-start-date-display').reportValidity();
+      $('doc-form-start-date-display').focus();
       return;
     }
-    if (endDate && endDate < startDate) {
+    if (!syncDateFieldFromDisplay('doc-form-end-date-display', 'doc-form-end-date', { required: false })) {
+      $('doc-form-end-date-display').reportValidity();
+      $('doc-form-end-date-display').focus();
+      return;
+    }
+
+    const startDateFinal = $('doc-form-start-date').value || '';
+    const endDateFinal = $('doc-form-end-date').value || '';
+
+    if (!startDateFinal) {
+      showToast('กรุณาระบุวันที่เริ่มเวียน', 'warning');
+      $('doc-form-start-date-display').focus();
+      return;
+    }
+    if (endDateFinal && endDateFinal < startDateFinal) {
       showToast('วันครบกำหนดต้องไม่ก่อนวันที่เริ่มเวียน', 'warning');
-      $('doc-form-end-date').focus();
+      $('doc-form-end-date-display').focus();
       return;
     }
     if (state.draftAttachments.length === 0) {
@@ -2242,7 +2387,7 @@
     try {
       setDocSaveBusy(true, 'กำลังเตรียมข้อมูลเอกสาร...', 15);
 
-      // 1. อัปโหลดไฟล์ใหม่ทีละไฟล์ (ป้องกัน Payload ใหญ่เกินไปและแสดงความคืบหน้าจริง)
+      // 1. อัปโหลดไฟล์ใหม่ทีละไฟล์ (ป้องกัน Payload ใหญ่เกินไป + รองรับกู้คืนหาก Redirect หลุด)
       for (const item of state.draftAttachments) {
         if (item.kind !== 'local-file') {
           uploadedAttachments.push({
@@ -2261,35 +2406,38 @@
         const pct = Math.round(15 + (uploadedIndex / (localFilesToUpload.length + 1)) * 65);
         setDocSaveBusy(true, `กำลังอัปโหลดไฟล์ ${uploadedIndex}/${localFilesToUpload.length}: ${item.name}...`, pct);
 
+        const uploadTag = `up_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
         const base64 = await fileToDataUrl(item.file);
-        const upRes = await apiPost('uploadFile', {
-          data: {
-            fileName: item.name,
-            fileMime: item.mimeType || item.file.type || 'application/pdf',
-            fileSize: item.file.size,
-            fileBase64: base64
+        let upRes = null;
+
+        try {
+          upRes = await apiPost('uploadFile', {
+            data: {
+              fileName: item.name,
+              fileMime: item.mimeType || item.file.type || 'application/pdf',
+              fileSize: item.file.size,
+              fileBase64: base64,
+              uploadTag
+            }
+          }, { timeout: CONFIG.UPLOAD_TIMEOUT_MS });
+        } catch (upErr) {
+          if (upErr.network) {
+            setDocSaveBusy(true, `กำลังตรวจสอบไฟล์ "${item.name}" บน Google Drive...`, pct + 5);
+            await new Promise(r => setTimeout(r, 2000));
+            try {
+              const foundRes = await apiPost('findUploadedFile', { fileName: item.name, uploadTag });
+              if (foundRes && foundRes.status === 'success' && foundRes.attachment) {
+                upRes = foundRes;
+              }
+            } catch { /* fall through to throw original error */ }
           }
-        }, { timeout: CONFIG.UPLOAD_TIMEOUT_MS });
+          if (!upRes) throw upErr;
+        }
 
         if (upRes && upRes.status === 'success' && upRes.attachment) {
           uploadedAttachments.push(upRes.attachment);
-        } else if (upRes && /ไม่พบ Action/i.test(String(upRes.message || ''))) {
-          // รองรับกรณีผู้ใช้ยังไม่ได้อัปเดต Apps Script เป็น v4.0
-          const legacyRes = await apiPost('addDocument', {
-            data: {
-              title, docType, priority, startDate, endDate, targetType, targetUsers,
-              targetAudience: targetType === 'all' ? 'All' : targetUsers.join(','),
-              fileName: item.name, fileMime: item.mimeType, fileBase64: base64
-            }
-          }, { timeout: CONFIG.UPLOAD_TIMEOUT_MS });
-          if (legacyRes && legacyRes.status === 'success') {
-            setDocSaveBusy(false);
-            closeDialog('dialog-doc-form', { force: true });
-            await syncWithServer({ force: true });
-            showToast(`ส่งหนังสือเวียน "${title}" เรียบร้อยแล้ว`, 'success');
-            return;
-          }
-          throw new Error((legacyRes && legacyRes.message) || 'อัปโหลดไม่สำเร็จ');
+        } else if (upRes && /ไม่พบ.*Action/i.test(String(upRes.message || ''))) {
+          throw new Error('Google Apps Script Web App ยังไม่ได้อัปเดตเป็นเวอร์ชันใหม่ (v4.0) — กรุณาไปที่ Deploy > Manage deployments > แก้ไข > เลือก New version > Deploy');
         } else {
           throw new Error((upRes && upRes.message) || `อัปโหลดไฟล์ "${item.name}" ไม่สำเร็จ`);
         }
@@ -2309,8 +2457,8 @@
             docType,
             priority,
             summary,
-            startDate,
-            endDate,
+            startDate: startDateFinal,
+            endDate: endDateFinal,
             targetType,
             targetUsers,
             attachments: uploadedAttachments
@@ -2325,7 +2473,7 @@
           await syncWithServer({ force: true });
           const verified = state.documents.find(d =>
             (isEdit && d.id === state.editingDocId && d.title === title) ||
-            (!isEdit && (d.clientRef === clientRef || (d.title === title && d.startDate === startDate)))
+            (!isEdit && (d.clientRef === clientRef || (d.title === title && d.startDate === startDateFinal)))
           );
           if (verified) {
             setDocSaveBusy(false);
@@ -2403,8 +2551,17 @@
 
     try {
       const res = await apiPost('updateSystemConfig', { data: { documentSortOrder: newSort } });
-      if (!res || res.status !== 'success') throw new Error((res && res.message) || 'บันทึกไม่สำเร็จ');
-      showToast('บันทึกค่าเริ่มต้นการเรียงลำดับเรียบร้อยแล้ว', 'success', 2800);
+      if (res && res.status === 'success') {
+        showToast('บันทึกค่าเริ่มต้นการเรียงลำดับลง Google Sheets แล้ว', 'success', 2800);
+        return;
+      }
+      const msg = String((res && res.message) || '');
+      if (/ไม่พบ.*Action/i.test(msg)) {
+        // จัดเรียงให้ในหน้าจอนี้ทันทีโดยไม่เด้งกลับ พร้อมแจ้งเตือนให้อัปเดต Deployment เป็น New version
+        showToast('จัดเรียงบนหน้าจอแล้ว (หากต้องการให้ซิงค์ค่านี้กับทุกคนบน Google Sheet กรุณา Deploy Code.gs เป็น New version)', 'warning', 7000);
+        return;
+      }
+      throw new Error(msg || 'บันทึกไม่สำเร็จ');
     } catch (err) {
       state.systemSortOrder = prev;
       saveCache();
@@ -2785,8 +2942,14 @@
 
     try {
       const res = await apiPost('updateUserRole', { userId: user.id, role: newRole });
-      if (!res || res.status !== 'success') throw new Error((res && res.message) || 'อัปเดตสิทธิ์ไม่สำเร็จ');
-      showToast(`ตั้งค่าสิทธิ์ของ ${user.name} เป็น ${ROLE_LABELS[newRole]} เรียบร้อยแล้ว`, 'success');
+      if (!res || res.status !== 'success') {
+        const msg = String((res && res.message) || 'อัปเดตสิทธิ์ไม่สำเร็จ');
+        if (/ไม่พบ.*Action/i.test(msg)) {
+          throw new Error('Web App URL ของ Apps Script ยังชี้ไปที่เวอร์ชันเก่า — กรุณาไปที่ Deploy > Manage deployments > แก้ไข (ดินสอ) > เลือก New version > Deploy');
+        }
+        throw new Error(msg);
+      }
+      showToast(`ตั้งค่าสิทธิ์ของ ${user.name} เป็น ${ROLE_LABELS[newRole]} และซิงค์ลง Google Sheet แล้ว`, 'success');
       if (normId(user.id) === normId(meId())) {
         reconcileCurrentUser();
       }
@@ -2794,7 +2957,7 @@
       user.role = prevRole;
       saveCache();
       renderManageUsersWorkspace();
-      showToast(`ไม่สามารถเปลี่ยนสิทธิ์ได้: ${err.message}`, 'error');
+      showToast(`ไม่สามารถเปลี่ยนสิทธิ์ได้: ${err.message}`, 'error', 7500);
     }
   };
 
@@ -3117,10 +3280,26 @@
 
     // --- Create / Edit Document Form Events ---
     on('doc-editor-form', 'submit', handleSaveDocumentSubmit);
-    on('doc-form-start-date', 'change', updateDocFormDateHints);
-    on('doc-form-end-date', 'change', updateDocFormDateHints);
+    on('doc-form-start-date', 'change', () => {
+      $('doc-form-start-date-display').value = formatDDMMYYYY($('doc-form-start-date').value);
+      $('doc-form-start-date-display').setCustomValidity('');
+      updateDocFormDateHints();
+    });
+    on('doc-form-end-date', 'change', () => {
+      $('doc-form-end-date-display').value = formatDDMMYYYY($('doc-form-end-date').value);
+      $('doc-form-end-date-display').setCustomValidity('');
+      updateDocFormDateHints();
+    });
+    on('doc-form-start-date-display', 'input', () => $('doc-form-start-date-display').setCustomValidity(''));
+    on('doc-form-end-date-display', 'input', () => $('doc-form-end-date-display').setCustomValidity(''));
+    on('doc-form-start-date-display', 'blur', () => syncDateFieldFromDisplay('doc-form-start-date-display', 'doc-form-start-date', { required: true }));
+    on('doc-form-end-date-display', 'blur', () => syncDateFieldFromDisplay('doc-form-end-date-display', 'doc-form-end-date', { required: false }));
+    on('doc-start-picker-btn', 'click', () => openNativeDatePicker('doc-form-start-date'));
+    on('doc-end-picker-btn', 'click', () => openNativeDatePicker('doc-form-end-date'));
     on('clear-end-date-btn', 'click', () => {
       $('doc-form-end-date').value = '';
+      $('doc-form-end-date-display').value = '';
+      $('doc-form-end-date-display').setCustomValidity('');
       updateDocFormDateHints();
     });
 
@@ -3221,7 +3400,61 @@
     });
     on('copy-person-reminder-btn', 'click', copyPersonUnreadReminder);
 
-    // --- Super Admin User Management Events ---
+    // --- Super Admin User Management & GAS URL Connection Events ---
+    on('recheck-gas-btn', 'click', async () => {
+      const ok = await syncWithServer({ force: true });
+      if (ok && state.serverApiVersion >= 4) {
+        showToast('เชื่อมต่อ Google Apps Script v4.0 สำเร็จแล้ว!', 'success');
+      } else {
+        showToast('Web App URL ยังคงตอบกลับเป็นเวอร์ชันเก่า กรุณา Deploy เป็น New version ใน Manage deployments', 'warning', 6000);
+      }
+    });
+    on('open-gas-url-settings-btn', 'click', () => {
+      if (!isSuperAdmin()) return;
+      switchWorkspaceMode('manage-users');
+      const panel = $('gas-connection-panel');
+      if (panel) {
+        panel.open = true;
+        panel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    });
+    on('save-gas-url-btn', 'click', async () => {
+      if (!isSuperAdmin()) return;
+      const input = $('gas-url-input');
+      const url = (input ? input.value : '').trim();
+      if (!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(url)) {
+        showToast('กรุณาวาง Web App URL ที่ลงท้ายด้วย /exec ให้ถูกต้อง', 'warning');
+        return;
+      }
+      const btn = $('save-gas-url-btn');
+      btn.disabled = true;
+      btn.textContent = 'กำลังทดสอบ...';
+      try {
+        const res = await apiPost('getAppData', {}, { url });
+        if (res && res.status === 'success' && Number(res.version || 0) >= 4) {
+          localStorage.setItem(CONFIG.STORAGE_GAS_URL, url);
+          await syncWithServer({ force: true });
+          showToast('เชื่อมต่อ Apps Script v4.0 สำเร็จและบันทึก URL แล้ว!', 'success');
+        } else if (res && res.status === 'success') {
+          showToast('URL นี้เชื่อมต่อได้ แต่ยังเป็นสคริปต์เวอร์ชันเก่า (ยังไม่พบ Action v4.0)', 'warning', 6000);
+        } else {
+          showToast('URL ตอบกลับไม่ถูกต้อง กรุณาตรวจสอบสิทธิ์ Web App (Anyone)', 'error');
+        }
+      } catch (err) {
+        showToast(`ไม่สามารถเชื่อมต่อ URL นี้ได้: ${err.message}`, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'ทดสอบและบันทึก URL';
+      }
+    });
+    on('reset-gas-url-btn', 'click', async () => {
+      localStorage.removeItem(CONFIG.STORAGE_GAS_URL);
+      const input = $('gas-url-input');
+      if (input) input.value = CONFIG.GAS_API_URL;
+      await syncWithServer({ force: true });
+      showToast('คืนค่า Web App URL เริ่มต้นเรียบร้อยแล้ว', 'info');
+    });
+
     on('open-add-user-btn', 'click', () => openUserEditorDialog('add'));
     on('user-editor-form', 'submit', handleSaveUserSubmit);
     on('user-mgmt-search', 'input', renderManageUsersWorkspace);

@@ -129,6 +129,19 @@ input[type="date"] {
   cursor: pointer;
 }
 
+.date-picker-proxy {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-end: 0;
+  width: 1px;
+  height: 1px;
+  min-height: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  opacity: 0;
+  pointer-events: none;
+}
+
 /* ==========================================================================
    2. REFINED STATUS GLOW SYSTEM (Clean, Calm, Scannable)
    ========================================================================== */
