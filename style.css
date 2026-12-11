@@ -94,10 +94,7 @@ body {
 /* ==========================================================================
    1. FORM ELEMENTS & TOUCH TARGETS
    ========================================================================== */
-button,
-input:not([type="checkbox"]):not([type="radio"]),
-select,
-textarea {
+:where(button, input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
   font: inherit;
   font-size: max(1rem, 1em);
   min-height: 44px;
@@ -105,10 +102,15 @@ textarea {
 }
 
 @media (pointer: coarse) {
-  button,
-  input:not([type="checkbox"]):not([type="radio"]),
-  select {
+  :where(button, input:not([type="checkbox"]):not([type="radio"]), select) {
     min-height: 48px;
+  }
+
+  /* Prevent iOS Safari auto-zoom when focusing compact inputs on mobile */
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    font-size: max(16px, 1em);
   }
 }
 
@@ -123,6 +125,11 @@ select:user-invalid,
 textarea:user-invalid {
   border-color: #dc2626 !important;
   background-color: #fef2f2;
+}
+
+.input-invalid {
+  border-color: #dc2626 !important;
+  background-color: #fef2f2 !important;
 }
 
 input[type="date"] {
@@ -196,6 +203,7 @@ input[type="date"] {
       0 0 0 1px rgba(245, 158, 11, 0.18),
       0 0 14px rgba(245, 158, 11, 0.18);
   }
+
   to {
     box-shadow:
       0 0 0 2px rgba(245, 158, 11, 0.28),
@@ -219,6 +227,7 @@ input[type="date"] {
       0 0 0 1px rgba(239, 68, 68, 0.2),
       0 0 15px rgba(239, 68, 68, 0.22);
   }
+
   to {
     box-shadow:
       0 0 0 2px rgba(239, 68, 68, 0.34),
@@ -227,6 +236,7 @@ input[type="date"] {
 }
 
 @media (prefers-reduced-motion: reduce) {
+
   .doc-card.glow-yellow,
   .doc-card.glow-red {
     animation: none;
@@ -364,6 +374,7 @@ dialog::backdrop {
     opacity: 0;
     transform: translateY(6px) scale(0.985);
   }
+
   to {
     opacity: 1;
     transform: translateY(0) scale(1);
@@ -422,6 +433,7 @@ dialog::backdrop {
 }
 
 @container (width < 680px) {
+
   .data-table,
   .data-table thead,
   .data-table tbody,
@@ -476,6 +488,8 @@ dialog::backdrop {
   align-items: center;
   gap: 0.5rem;
   padding: 0.5rem 0.95rem;
+  min-height: 44px;
+  box-sizing: border-box;
   border: 1.5px solid var(--border-subtle);
   border-radius: 0.75rem;
   background: #ffffff;
@@ -494,6 +508,47 @@ dialog::backdrop {
   background: var(--brand-50);
   color: var(--brand-800);
   font-weight: 600;
+}
+
+@media (pointer: coarse) {
+  .choice-pill {
+    min-height: 48px;
+  }
+}
+
+.due-preset-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.2rem 0.55rem;
+  min-height: 28px;
+  border-radius: 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  background: #f8fafc;
+  border: 1px solid var(--border-strong);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.due-preset-chip:hover {
+  background: #f1f5f9;
+  color: var(--ink-primary);
+  border-color: #94a3b8;
+}
+
+.due-preset-chip.is-active {
+  background: var(--brand-50);
+  color: var(--brand-700);
+  border-color: var(--brand-600);
+}
+
+@media (pointer: coarse) {
+  .due-preset-chip {
+    min-height: 34px;
+    padding: 0.25rem 0.65rem;
+  }
 }
 
 .dept-filter-chip {
@@ -536,8 +591,15 @@ dialog::backdrop {
 }
 
 @keyframes sync-blink {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.35; }
+
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.35;
+  }
 }
 
 /* Toast notifications */
@@ -553,6 +615,7 @@ dialog::backdrop {
     opacity: 0;
     transform: translateY(-8px) scale(0.97);
   }
+
   to {
     opacity: 1;
     transform: translateY(0) scale(1);
@@ -560,6 +623,7 @@ dialog::backdrop {
 }
 
 @media print {
+
   header,
   #toast-container,
   dialog,
@@ -567,6 +631,7 @@ dialog::backdrop {
   search {
     display: none !important;
   }
+
   body {
     background: #ffffff !important;
     font-size: 12pt !important;

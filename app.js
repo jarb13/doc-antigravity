@@ -108,11 +108,16 @@
     viewingDocId: null,
     viewingAttachmentIndex: 0,
     activeBlobUrls: [],
+    viewerLoadToken: 0,
+    viewerLoadTimer: null,
 
     // Document Form (Create / Edit) state
     editingDocId: '',
     draftAttachments: [],       // [{ id, name, url, driveFileId, mimeType, size, kind: 'drive'|'link'|'local-file', file?: File }]
     selectedRecipientIds: new Set(),
+    docFormInitialSnapshot: '',
+    isConfirmingDiscard: false,
+    dateFieldErrors: { start: '', end: '' },
 
     // Tracking Modals state
     trackingDocId: null,
@@ -128,6 +133,23 @@
   const on = (elOrId, evt, fn) => {
     const el = typeof elOrId === 'string' ? $(elOrId) : elOrId;
     if (el) el.addEventListener(evt, fn);
+  };
+
+  const debounce = (fn, wait = 120) => {
+    let timer = null;
+    return (...args) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => fn(...args), wait);
+    };
+  };
+
+  const formatCreatedBy = (raw) => {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    const m = s.match(/^([^\s(]+)\s*\((.+)\)$/);
+    if (m) return m[2].trim();
+    const u = state.users.find(x => normId(x.id) === normId(s));
+    return u ? u.name : s;
   };
 
   const escapeHtml = (val) => {
@@ -436,11 +458,62 @@
     }
   };
 
+  const serializeDocFormSnapshot = () => JSON.stringify({
+    title: ($('doc-form-title')?.value || '').trim(),
+    docType: $('doc-form-type')?.value || '',
+    summary: ($('doc-form-summary')?.value || '').trim(),
+    priority: (document.querySelector('input[name="docPriority"]:checked') || {}).value || 'ปกติ',
+    startDisp: ($('doc-form-start-date-display')?.value || '').trim(),
+    endDisp: ($('doc-form-end-date-display')?.value || '').trim(),
+    extName: ($('ext-link-name')?.value || '').trim(),
+    extUrl: ($('ext-link-url')?.value || '').trim(),
+    targetType: (document.querySelector('input[name="docTargetType"]:checked') || {}).value || 'all',
+    recipients: Array.from(state.selectedRecipientIds).sort(),
+    attachments: state.draftAttachments.map(a => `${a.kind}:${a.id}:${a.name}:${a.url}`)
+  });
+
+  const isDocFormDirty = () => Boolean(
+    $('dialog-doc-form')?.open &&
+    state.docFormInitialSnapshot &&
+    serializeDocFormSnapshot() !== state.docFormInitialSnapshot
+  );
+
+  const requestCloseDocForm = async () => {
+    if (state.busyDialogs.has('dialog-doc-form')) {
+      showToast('กรุณารอให้ระบบบันทึกข้อมูลเสร็จสิ้นก่อน', 'warning');
+      return;
+    }
+    if (!isDocFormDirty()) {
+      closeDialog('dialog-doc-form', { force: true });
+      return;
+    }
+    if (state.isConfirmingDiscard) return;
+    state.isConfirmingDiscard = true;
+    try {
+      const discard = await confirmModal({
+        title: 'ละทิ้งข้อมูลที่กรอกค้างไว้?',
+        message: 'ท่านมีข้อมูลหรือไฟล์แนบที่ยังไม่ได้บันทึก หากปิดหน้าต่างนี้ข้อมูลที่แก้ไขจะสูญหาย',
+        confirmText: 'ละทิ้งและปิดหน้าต่าง',
+        tone: 'danger'
+      });
+      if (discard) {
+        state.docFormInitialSnapshot = '';
+        closeDialog('dialog-doc-form', { force: true });
+      }
+    } finally {
+      state.isConfirmingDiscard = false;
+    }
+  };
+
   const closeDialog = (id, { force = false } = {}) => {
     const dlg = $(id);
     if (!dlg || !dlg.open) return;
     if (!force && state.busyDialogs.has(id)) {
       showToast('กรุณารอให้ระบบบันทึกข้อมูลเสร็จสิ้นก่อน', 'warning');
+      return;
+    }
+    if (!force && id === 'dialog-doc-form' && isDocFormDirty()) {
+      requestCloseDocForm();
       return;
     }
     dlg.close();
@@ -452,12 +525,16 @@
         if (state.busyDialogs.has(dlg.id)) {
           e.preventDefault();
           showToast('กรุณารอให้ระบบบันทึกข้อมูลเสร็จสิ้นก่อน', 'warning');
+        } else if (dlg.id === 'dialog-doc-form' && isDocFormDirty()) {
+          e.preventDefault();
+          requestCloseDocForm();
         }
       });
 
       dlg.addEventListener('close', () => {
         dlg.returnValue = '';
         if (dlg.id === 'dialog-viewer') cleanupViewerMedia();
+        if (dlg.id === 'dialog-doc-form') state.docFormInitialSnapshot = '';
         if (dlg.id === 'dialog-confirm' && state.confirmResolver) {
           const resolve = state.confirmResolver;
           state.confirmResolver = null;
@@ -1104,13 +1181,32 @@
   /* ==========================================================================
      9. AUTHENTICATION (Staff ID Only)
      ========================================================================== */
+  const setLoginError = (msg = '') => {
+    const input = $('login-id');
+    const errEl = $('login-error');
+    if (!input || !errEl) return;
+    if (msg) {
+      input.classList.add('input-invalid');
+      input.setAttribute('aria-invalid', 'true');
+      errEl.innerHTML = `<i class="fa-solid fa-circle-exclamation mr-1.5" aria-hidden="true"></i>${escapeHtml(msg)}`;
+      errEl.classList.remove('hidden');
+    } else {
+      input.classList.remove('input-invalid');
+      input.removeAttribute('aria-invalid');
+      errEl.textContent = '';
+      errEl.classList.add('hidden');
+    }
+  };
+
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
+    setLoginError('');
     const input = $('login-id');
     const rawId = input ? input.value.trim() : '';
     const remember = $('login-remember') ? $('login-remember').checked : true;
 
     if (!rawId) {
+      setLoginError('กรุณากรอกรหัสพนักงานของท่าน');
       showToast('กรุณากรอกรหัสพนักงานของท่าน', 'warning');
       if (input) input.focus();
       return;
@@ -1134,7 +1230,9 @@
         }
         const retryFound = state.users.find(u => normId(u.id) === normId(rawId));
         if (!retryFound) {
-          showToast(`ไม่พบรหัสพนักงาน "${rawId}" ในฐานข้อมูลหน่วยงาน`, 'error');
+          const notFoundMsg = `ไม่พบรหัสพนักงาน "${rawId}" ในฐานข้อมูลหน่วยงาน กรุณาตรวจสอบอีกครั้ง`;
+          setLoginError(notFoundMsg);
+          showToast(notFoundMsg, 'error');
           if (input) input.focus();
           return;
         }
@@ -1221,6 +1319,7 @@
     if (!state.currentUser) {
       loginSec.classList.remove('hidden');
       mainSec.classList.add('hidden');
+      setLoginError('');
       const form = $('login-form');
       if (form) form.reset();
       const rem = $('login-remember');
@@ -1235,6 +1334,18 @@
 
     const showSwitcher = canManageDocs();
     const superOnly = isSuperAdmin();
+
+    const brandText = $('header-brand-text');
+    if (brandText) {
+      brandText.classList.toggle('md:hidden', showSwitcher);
+      brandText.classList.toggle('xl:block', showSwitcher);
+    }
+
+    const mobileSubbar = $('mobile-subbar');
+    if (mobileSubbar) {
+      mobileSubbar.classList.toggle('md:hidden', showSwitcher);
+      mobileSubbar.classList.toggle('sm:hidden', !showSwitcher);
+    }
 
     $('workspace-switcher-desktop').classList.toggle('hidden', !showSwitcher);
     $('workspace-switcher-desktop').classList.toggle('md:flex', showSwitcher);
@@ -1317,10 +1428,15 @@
     const totalCount = myDocs.length;
     const readRate = totalCount > 0 ? Math.round((readDocs.length / totalCount) * 100) : 100;
 
+    const sortValCurrent = $('inbox-sort-select')?.value || 'system';
+    const kpiUnreadActive = state.inboxTab === 'unread' && sortValCurrent !== 'deadline';
+    const kpiUrgentActive = state.inboxTab === 'unread' && sortValCurrent === 'deadline';
+    const kpiReadActive = state.inboxTab === 'read';
+
     // 1. Personal KPI Dashboard Cards
     $('inbox-kpi-grid').innerHTML = `
       <button type="button" data-inbox-kpi="unread"
-        class="text-left bg-white hover:bg-slate-50 rounded-2xl border ${unreadDocs.length ? 'border-rose-200' : 'border-slate-200'} p-4 shadow-sm transition cursor-pointer flex items-center justify-between gap-3">
+        class="text-left bg-white hover:bg-slate-50 rounded-2xl border ${unreadDocs.length ? 'border-rose-200' : 'border-slate-200'} ${kpiUnreadActive ? 'ring-2 ring-rose-500/25 border-rose-300' : ''} p-4 shadow-sm transition cursor-pointer flex items-center justify-between gap-3">
         <div>
           <span class="block text-xs font-semibold text-slate-500">ยังไม่อ่าน (รอรับทราบ)</span>
           <span class="block text-2xl sm:text-3xl font-bold ${unreadDocs.length ? 'text-rose-600' : 'text-slate-900'} mt-0.5">${unreadDocs.length} <span class="text-sm font-normal text-slate-500">เรื่อง</span></span>
@@ -1331,7 +1447,7 @@
       </button>
 
       <button type="button" data-inbox-kpi="urgent"
-        class="text-left bg-white hover:bg-slate-50 rounded-2xl border ${urgentOrDueUnread.length ? 'border-amber-200' : 'border-slate-200'} p-4 shadow-sm transition cursor-pointer flex items-center justify-between gap-3">
+        class="text-left bg-white hover:bg-slate-50 rounded-2xl border ${urgentOrDueUnread.length ? 'border-amber-200' : 'border-slate-200'} ${kpiUrgentActive ? 'ring-2 ring-amber-500/25 border-amber-400' : ''} p-4 shadow-sm transition cursor-pointer flex items-center justify-between gap-3">
         <div>
           <span class="block text-xs font-semibold text-slate-500">ด่วน / ใกล้หรือเกินกำหนด</span>
           <span class="block text-2xl sm:text-3xl font-bold ${urgentOrDueUnread.length ? 'text-amber-600' : 'text-slate-900'} mt-0.5">${urgentOrDueUnread.length} <span class="text-sm font-normal text-slate-500">เรื่อง</span></span>
@@ -1342,7 +1458,7 @@
       </button>
 
       <button type="button" data-inbox-kpi="read"
-        class="text-left bg-white hover:bg-slate-50 rounded-2xl border border-slate-200 p-4 shadow-sm transition cursor-pointer flex items-center justify-between gap-3">
+        class="text-left bg-white hover:bg-slate-50 rounded-2xl border ${kpiReadActive ? 'ring-2 ring-emerald-500/25 border-emerald-400' : 'border-slate-200'} p-4 shadow-sm transition cursor-pointer flex items-center justify-between gap-3">
         <div>
           <span class="block text-xs font-semibold text-slate-500">อ่านรับทราบแล้ว (ค้นหาย้อนหลัง)</span>
           <span class="block text-2xl sm:text-3xl font-bold text-emerald-600 mt-0.5">${readDocs.length} <span class="text-sm font-normal text-slate-500">เรื่อง</span></span>
@@ -1426,7 +1542,7 @@
     const attCount = doc.attachments.length;
 
     return `
-      <article class="doc-card ${vis.glowClass} p-5 sm:p-6 flex flex-col justify-between gap-4">
+      <article data-card-open-doc="${escapeHtml(doc.id)}" class="doc-card ${vis.glowClass} p-5 sm:p-6 flex flex-col justify-between gap-4 cursor-pointer">
         <div class="space-y-3">
           <div class="flex items-center justify-between gap-2 flex-wrap">
             <div class="flex items-center gap-1.5 flex-wrap">
@@ -1439,7 +1555,7 @@
             </span>
           </div>
 
-          <h2 class="text-lg sm:text-xl font-bold text-slate-900 leading-snug break-words">${escapeHtml(doc.title)}</h2>
+          <h2 class="text-lg sm:text-xl font-bold text-slate-900 hover:text-brand-700 leading-snug break-words transition">${escapeHtml(doc.title)}</h2>
 
           ${doc.summary ? `
             <p class="text-sm text-slate-700 bg-slate-50 border border-slate-200/80 rounded-xl px-3.5 py-2.5 leading-relaxed font-reading whitespace-pre-line">${escapeHtml(doc.summary)}</p>
@@ -1538,7 +1654,23 @@
     return m ? `https://drive.google.com/file/d/${m[1]}/preview` : '';
   };
 
+  const setViewerLoading = (loading) => {
+    const loader = $('viewer-loading');
+    clearTimeout(state.viewerLoadTimer);
+    state.viewerLoadTimer = null;
+    if (!loader) return;
+    loader.classList.toggle('hidden', !loading);
+    loader.classList.toggle('flex', loading);
+    if (loading) {
+      const token = ++state.viewerLoadToken;
+      state.viewerLoadTimer = setTimeout(() => {
+        if (state.viewerLoadToken === token) setViewerLoading(false);
+      }, 6500);
+    }
+  };
+
   const cleanupViewerMedia = () => {
+    setViewerLoading(false);
     const iframe = $('viewer-iframe');
     const img = $('viewer-image');
     if (iframe) iframe.src = 'about:blank';
@@ -1612,6 +1744,7 @@
     const linkCard = $('viewer-link-card');
     const extBtn = $('viewer-external-link');
 
+    setViewerLoading(false);
     iframe.classList.add('hidden');
     img.classList.add('hidden');
     linkCard.classList.add('hidden');
@@ -1635,12 +1768,15 @@
     const isDirectPdf = !drivePreview && (/application\/pdf/i.test(att.mimeType || '') || /\.pdf(\?|$)/i.test(att.url));
 
     if (drivePreview) {
+      setViewerLoading(true);
       iframe.src = drivePreview;
       iframe.classList.remove('hidden');
     } else if (isDirectImage) {
+      setViewerLoading(true);
       img.src = att.url;
       img.classList.remove('hidden');
     } else if (isDirectPdf) {
+      setViewerLoading(true);
       iframe.src = att.url;
       iframe.classList.remove('hidden');
     } else {
@@ -1748,41 +1884,47 @@
     const sortSel = $('admin-sort-default-select');
     if (sortSel) sortSel.value = state.systemSortOrder || 'date-desc';
 
+    const activeStateVal = $('manage-doc-state-filter')?.value || 'all';
+    const isDocsTab = state.manageSubTab === 'docs';
+
     $('manage-kpi-grid').innerHTML = `
-      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+      <button type="button" data-manage-kpi="all"
+        class="text-left bg-white hover:bg-slate-50 rounded-2xl border ${isDocsTab && activeStateVal === 'all' ? 'ring-2 ring-brand-500/25 border-brand-300' : 'border-slate-200'} p-4 shadow-sm transition cursor-pointer">
         <span class="block text-xs font-semibold text-slate-500">หนังสือเวียนทั้งหมด</span>
         <span class="block text-2xl sm:text-3xl font-bold text-slate-900 mt-0.5">${docs.length} <span class="text-sm font-normal text-slate-500">เรื่อง</span></span>
         <span class="block text-xs text-slate-500 mt-1">อ่านครบทุกท่านแล้ว ${completeDocs} เรื่อง</span>
-      </div>
+      </button>
 
-      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-        <div class="flex items-baseline justify-between">
+      <button type="button" data-manage-kpi="staff"
+        class="text-left bg-white hover:bg-slate-50 rounded-2xl border ${!isDocsTab ? 'ring-2 ring-brand-500/25 border-brand-300' : 'border-slate-200'} p-4 shadow-sm transition cursor-pointer">
+        <div class="flex items-baseline justify-between gap-2">
           <span class="text-xs font-semibold text-slate-500">อัตราการอ่านรวมทั้งหน่วยงาน</span>
           <span class="text-lg font-bold text-brand-700">${overallRate}%</span>
         </div>
         <div class="w-full bg-slate-100 rounded-full h-2.5 overflow-hidden my-2">
           <div class="h-full bg-brand-600 rounded-full transition-all duration-300" style="width: ${overallRate}%"></div>
         </div>
-        <span class="block text-xs text-slate-500">รับทราบแล้ว ${totalRead} จาก ${totalAssign} รายการมอบหมาย</span>
-      </div>
+        <span class="block text-xs text-slate-500">รับทราบแล้ว ${totalRead}/${totalAssign} • ดูรายบุคคล</span>
+      </button>
 
-      <div class="bg-white rounded-2xl border ${incompleteDocs ? 'border-amber-200' : 'border-slate-200'} p-4 shadow-sm">
+      <button type="button" data-manage-kpi="incomplete"
+        class="text-left bg-white hover:bg-slate-50 rounded-2xl border ${incompleteDocs ? 'border-amber-200' : 'border-slate-200'} ${isDocsTab && activeStateVal === 'incomplete' ? 'ring-2 ring-amber-500/25 border-amber-400' : ''} p-4 shadow-sm transition cursor-pointer">
         <span class="block text-xs font-semibold text-slate-500">เรื่องที่ยังมีผู้ไม่อ่าน</span>
         <span class="block text-2xl sm:text-3xl font-bold ${incompleteDocs ? 'text-amber-600' : 'text-emerald-600'} mt-0.5">${incompleteDocs} <span class="text-sm font-normal text-slate-500">เรื่อง</span></span>
-        <span class="block text-xs text-slate-500 mt-1">${incompleteDocs ? 'กำลังติดตามสถานะการอ่าน' : 'ครบถ้วนสมบูรณ์ทุกรายการ'}</span>
-      </div>
+        <span class="block text-xs text-slate-500 mt-1">${incompleteDocs ? 'คลิกเพื่อกรองรายการค้างอ่าน' : 'ครบถ้วนสมบูรณ์ทุกรายการ'}</span>
+      </button>
 
-      <div class="bg-white rounded-2xl border ${overdueDocs ? 'border-rose-200' : 'border-slate-200'} p-4 shadow-sm">
+      <button type="button" data-manage-kpi="overdue"
+        class="text-left bg-white hover:bg-slate-50 rounded-2xl border ${overdueDocs ? 'border-rose-200' : 'border-slate-200'} ${isDocsTab && activeStateVal === 'overdue' ? 'ring-2 ring-rose-500/25 border-rose-400' : ''} p-4 shadow-sm transition cursor-pointer">
         <span class="block text-xs font-semibold text-slate-500">เกินกำหนดและยังอ่านไม่ครบ</span>
         <span class="block text-2xl sm:text-3xl font-bold ${overdueDocs ? 'text-rose-600' : 'text-slate-900'} mt-0.5">${overdueDocs} <span class="text-sm font-normal text-slate-500">เรื่อง</span></span>
-        <span class="block text-xs text-slate-500 mt-1">บุคลากรทั้งหมด ${state.users.length} คน</span>
-      </div>
+        <span class="block text-xs text-slate-500 mt-1">${overdueDocs ? 'คลิกเพื่อกรองรายการเกินกำหนด' : `บุคลากรทั้งหมด ${state.users.length} คน`}</span>
+      </button>
     `;
 
     $('manage-count-docs').textContent = String(docs.length);
     $('manage-count-staff').textContent = String(state.users.length);
 
-    const isDocsTab = state.manageSubTab === 'docs';
     $('manage-subtab-docs').setAttribute('aria-selected', String(isDocsTab));
     $('manage-subtab-staff').setAttribute('aria-selected', String(!isDocsTab));
     $('manage-panel-docs').hidden = !isDocsTab;
@@ -1858,6 +2000,7 @@
     const scopeText = doc.targetType === 'all'
       ? `ส่งทุกคน (${stats.total} คน)`
       : `ส่งเฉพาะบุคคล (${stats.total} คน)`;
+    const senderName = formatCreatedBy(doc.createdBy);
 
     return `
       <article class="doc-card ${vis.glowClass} p-5 sm:p-6 flex flex-col justify-between gap-4">
@@ -1871,7 +2014,8 @@
             <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold border ${vis.badgeClass}">${escapeHtml(vis.badgeText)}</span>
           </div>
 
-          <h2 class="text-lg sm:text-xl font-bold text-slate-900 leading-snug break-words">${escapeHtml(doc.title)}</h2>
+          <h2 data-admin-doc="view" data-id="${escapeHtml(doc.id)}"
+            class="text-lg sm:text-xl font-bold text-slate-900 hover:text-brand-700 leading-snug break-words transition cursor-pointer">${escapeHtml(doc.title)}</h2>
 
           ${doc.summary ? `
             <p class="text-sm text-slate-600 bg-slate-50 border border-slate-200/80 rounded-xl px-3.5 py-2 leading-relaxed font-reading line-clamp-2">${escapeHtml(doc.summary)}</p>
@@ -1879,8 +2023,10 @@
 
           <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs sm:text-sm text-slate-500">
             <span>ผู้รับ: <strong class="text-slate-700 font-medium">${escapeHtml(scopeText)}</strong></span>
+            <span>เริ่ม: <strong class="text-slate-700 font-medium">${escapeHtml(formatThaiDate(doc.startDate))}</strong></span>
             <span>ครบกำหนด: <strong class="text-slate-700 font-medium">${escapeHtml(formatThaiDate(doc.endDate))}</strong></span>
             <span>แนบ: <strong class="text-slate-700 font-medium">${doc.attachments.length} รายการ</strong></span>
+            ${senderName ? `<span>ผู้ส่ง: <strong class="text-slate-700 font-medium">${escapeHtml(senderName)}</strong></span>` : ''}
           </div>
 
           <!-- Per-Document Read Progress Bar -->
@@ -1899,22 +2045,22 @@
 
         <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
           <button type="button" data-admin-doc="track" data-id="${escapeHtml(doc.id)}"
-            class="px-3.5 py-2 rounded-xl bg-brand-50 hover:bg-brand-100 text-brand-800 border border-brand-200 text-sm font-semibold inline-flex items-center gap-1.5 transition cursor-pointer">
+            class="w-full sm:w-auto justify-center px-3.5 py-2 rounded-xl bg-brand-50 hover:bg-brand-100 text-brand-800 border border-brand-200 text-sm font-semibold inline-flex items-center gap-1.5 transition cursor-pointer">
             <i class="fa-solid fa-users" aria-hidden="true"></i>
             <span>ดูรายชื่อคนอ่าน / ยังไม่อ่าน</span>
           </button>
 
-          <div class="flex items-center gap-1.5">
+          <div class="flex items-center justify-end gap-1.5 w-full sm:w-auto">
             <button type="button" data-admin-doc="view" data-id="${escapeHtml(doc.id)}"
-              class="px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-sm font-medium cursor-pointer" title="เปิดดูไฟล์เอกสาร">
+              class="flex-1 sm:flex-none inline-flex items-center justify-center px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-sm font-medium cursor-pointer" title="เปิดดูไฟล์เอกสาร">
               <i class="fa-regular fa-eye mr-1" aria-hidden="true"></i>ดูไฟล์
             </button>
             <button type="button" data-admin-doc="edit" data-id="${escapeHtml(doc.id)}"
-              class="px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-sm font-medium cursor-pointer" title="แก้ไขรายละเอียดหรือผู้รับ">
+              class="flex-1 sm:flex-none inline-flex items-center justify-center px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-sm font-medium cursor-pointer" title="แก้ไขรายละเอียดหรือผู้รับ">
               <i class="fa-regular fa-pen-to-square mr-1" aria-hidden="true"></i>แก้ไข
             </button>
             <button type="button" data-admin-doc="delete" data-id="${escapeHtml(doc.id)}"
-              class="px-3 py-2 rounded-xl border border-rose-200 hover:bg-rose-50 text-rose-600 text-sm font-medium cursor-pointer" title="ลบหนังสือเวียน">
+              class="px-3 py-2 rounded-xl border border-rose-200 hover:bg-rose-50 text-rose-600 text-sm font-medium cursor-pointer shrink-0" title="ลบหนังสือเวียน" aria-label="ลบหนังสือเวียน">
               <i class="fa-regular fa-trash-can" aria-hidden="true"></i>
             </button>
           </div>
@@ -2087,6 +2233,7 @@
     }
 
     $('target-all-count-hint').textContent = `(${state.users.length} คน)`;
+    state.dateFieldErrors = { start: '', end: '' };
     $('doc-form-start-date-display').setCustomValidity('');
     $('doc-form-end-date-display').setCustomValidity('');
     $('doc-form-start-date-display').value = formatDDMMYYYY($('doc-form-start-date').value);
@@ -2097,9 +2244,10 @@
     setDocSaveBusy(false);
 
     openDialog('dialog-doc-form');
+    state.docFormInitialSnapshot = serializeDocFormSnapshot();
   };
 
-  const syncDateFieldFromDisplay = (displayId, nativeId, { required = false } = {}) => {
+  const syncDateFieldFromDisplay = (displayId, nativeId, { required = false, fieldKey = 'start' } = {}) => {
     const disp = $(displayId);
     const nat = $(nativeId);
     if (!disp || !nat) return true;
@@ -2107,25 +2255,75 @@
     if (!raw) {
       nat.value = '';
       if (required) {
-        disp.setCustomValidity('กรุณากรอกวันที่ในรูปแบบ วัน/เดือน/ปี (เช่น 05/12/2569)');
+        const msg = 'กรุณาระบุวันที่เริ่มเวียน (วว/ดด/ปปปป)';
+        disp.setCustomValidity(msg);
+        state.dateFieldErrors[fieldKey] = msg;
         updateDocFormDateHints();
         return false;
       }
       disp.setCustomValidity('');
+      state.dateFieldErrors[fieldKey] = '';
       updateDocFormDateHints();
       return true;
     }
     const parsed = parseDDMMYYYY(raw);
     if (!parsed) {
-      disp.setCustomValidity('รูปแบบวันที่ไม่ถูกต้อง กรุณากรอกเป็น วัน/เดือน/ปี เช่น 05/12/2569');
+      const msg = 'รูปแบบไม่ถูกต้อง กรุณากรอก วัน/เดือน/ปี เช่น 18/12/2569';
+      disp.setCustomValidity(msg);
+      state.dateFieldErrors[fieldKey] = msg;
       updateDocFormDateHints();
       return false;
     }
     disp.setCustomValidity('');
+    state.dateFieldErrors[fieldKey] = '';
     nat.value = parsed;
     disp.value = formatDDMMYYYY(parsed);
     updateDocFormDateHints();
     return true;
+  };
+
+  const handleDateDisplayInput = (e, displayId, nativeId, fieldKey) => {
+    const disp = $(displayId);
+    const nat = $(nativeId);
+    if (!disp || !nat) return;
+
+    disp.setCustomValidity('');
+    state.dateFieldErrors[fieldKey] = '';
+
+    const isDelete = e && typeof e.inputType === 'string' && e.inputType.startsWith('delete');
+    const atEnd = disp.selectionStart === disp.value.length && disp.selectionEnd === disp.value.length;
+    if (!isDelete && atEnd) {
+      const raw = disp.value;
+      if (/^\d+$/.test(raw)) {
+        if (raw.length >= 5) {
+          disp.value = `${raw.slice(0, 2)}/${raw.slice(2, 4)}/${raw.slice(4, 8)}`;
+        } else if (raw.length >= 3) {
+          disp.value = `${raw.slice(0, 2)}/${raw.slice(2)}`;
+        }
+      } else {
+        const m = raw.match(/^(\d{1,2})\/(\d{2})(\d{1,4})$/);
+        if (m) {
+          disp.value = `${m[1]}/${m[2]}/${m[3].slice(0, 4)}`;
+        }
+      }
+    }
+
+    const trimmed = disp.value.trim();
+    if (!trimmed) {
+      if (fieldKey === 'end') nat.value = '';
+      updateDocFormDateHints();
+      return;
+    }
+
+    if (/^\d{1,2}[\/\-]\d{1,2}[\/\-]\d{4}$/.test(trimmed)) {
+      const parsed = parseDDMMYYYY(trimmed);
+      if (parsed) {
+        nat.value = parsed;
+      } else {
+        state.dateFieldErrors[fieldKey] = 'วันที่ไม่มีอยู่จริง กรุณาตรวจสอบ วัน/เดือน/ปี';
+      }
+    }
+    updateDocFormDateHints();
   };
 
   const openNativeDatePicker = (nativeId) => {
@@ -2141,17 +2339,94 @@
     el.click();
   };
 
+  const computePresetDueDate = (presetKey) => {
+    const sVal = $('doc-form-start-date')?.value || toYMD(new Date());
+    const base = ymdToDate(sVal) || new Date();
+    if (presetKey === 'eom') {
+      return toYMD(new Date(base.getFullYear(), base.getMonth() + 1, 0));
+    }
+    const days = Number(presetKey);
+    if (!Number.isFinite(days)) return '';
+    const target = new Date(base.getFullYear(), base.getMonth(), base.getDate() + days);
+    return toYMD(target);
+  };
+
+  const syncDueDatePresetsUi = () => {
+    const curEnd = $('doc-form-end-date')?.value || '';
+    document.querySelectorAll('[data-due-preset]').forEach(btn => {
+      const key = btn.getAttribute('data-due-preset');
+      const match = Boolean(curEnd && curEnd === computePresetDueDate(key));
+      btn.classList.toggle('is-active', match);
+      btn.setAttribute('aria-pressed', String(match));
+    });
+  };
+
+  const applyDueDatePreset = (presetKey) => {
+    const ymd = computePresetDueDate(presetKey);
+    if (!ymd) return;
+    $('doc-form-end-date').value = ymd;
+    $('doc-form-end-date-display').value = formatDDMMYYYY(ymd);
+    $('doc-form-end-date-display').setCustomValidity('');
+    state.dateFieldErrors.end = '';
+    updateDocFormDateHints();
+  };
+
+  const syncEndDateClearBtn = () => {
+    const endDisp = $('doc-form-end-date-display');
+    const clearBtn = $('clear-end-date-btn');
+    if (!endDisp || !clearBtn) return;
+    const hasVal = Boolean(endDisp.value.trim() || ($('doc-form-end-date') && $('doc-form-end-date').value));
+    clearBtn.classList.toggle('hidden', !hasVal);
+    clearBtn.classList.toggle('inline-flex', hasVal);
+    endDisp.classList.toggle('pr-[4.5rem]', hasVal);
+    endDisp.classList.toggle('pr-10', !hasVal);
+  };
+
   const updateDocFormDateHints = () => {
+    const sDisp = $('doc-form-start-date-display');
+    const eDisp = $('doc-form-end-date-display');
     const sVal = $('doc-form-start-date').value;
     const eVal = $('doc-form-end-date').value;
-    $('doc-start-thai').textContent = sVal ? formatThaiDate(sVal) : '-';
-    if (eVal) {
-      const d = daysUntil(eVal);
-      $('doc-end-thai').textContent = `${formatThaiDate(eVal)}${d !== null && d >= 0 ? ` (อีก ${d} วัน)` : ''}`;
-    } else {
-      $('doc-end-thai').textContent = 'ไม่กำหนดวันสิ้นสุด (แจ้งเพื่อทราบทั่วไป)';
+    const sHint = $('doc-start-thai');
+    const eHint = $('doc-end-thai');
+
+    if (sHint) {
+      if (state.dateFieldErrors.start) {
+        sHint.textContent = state.dateFieldErrors.start;
+        sHint.className = 'text-xs text-rose-600 font-medium mt-1.5 leading-4';
+        if (sDisp) sDisp.classList.add('input-invalid');
+      } else {
+        sHint.textContent = sVal ? formatThaiDate(sVal) : '-';
+        sHint.className = 'text-xs text-slate-500 mt-1.5 leading-4';
+        if (sDisp) sDisp.classList.remove('input-invalid');
+      }
     }
+
+    const rangeErr = (!state.dateFieldErrors.end && sVal && eVal && eVal < sVal)
+      ? 'วันครบกำหนดต้องไม่ก่อนวันที่เริ่มเวียน'
+      : '';
+    const endErr = state.dateFieldErrors.end || rangeErr;
+
+    if (eHint) {
+      if (endErr) {
+        eHint.textContent = endErr;
+        eHint.className = 'text-xs text-rose-600 font-medium mt-1.5 leading-4';
+        if (eDisp) eDisp.classList.add('input-invalid');
+      } else if (eVal) {
+        const d = daysUntil(eVal);
+        eHint.textContent = `${formatThaiDate(eVal)}${d !== null && d >= 0 ? ` (อีก ${d} วัน)` : ''}`;
+        eHint.className = 'text-xs text-slate-500 mt-1.5 leading-4';
+        if (eDisp) eDisp.classList.remove('input-invalid');
+      } else {
+        eHint.textContent = 'ไม่กำหนดวันสิ้นสุด (แจ้งเพื่อทราบทั่วไป)';
+        eHint.className = 'text-xs text-slate-500 mt-1.5 leading-4';
+        if (eDisp) eDisp.classList.remove('input-invalid');
+      }
+    }
+
     $('doc-form-end-date').min = sVal || '';
+    syncEndDateClearBtn();
+    syncDueDatePresetsUi();
   };
 
   const addFilesToDraft = (fileList) => {
@@ -2252,7 +2527,7 @@
     }).join('');
   };
 
-  const renderRecipientSelector = () => {
+  const renderRecipientUsersGrid = () => {
     const q = ($('recipient-search-input')?.value || '').trim().toLowerCase();
     const sortedUsers = state.users.slice().sort((a, b) =>
       a.department.localeCompare(b.department, 'th') || a.name.localeCompare(b.name, 'th')
@@ -2276,8 +2551,9 @@
             </label>
           `;
         }).join('');
+  };
 
-    // Render Dept Quick Chips
+  const updateRecipientSummaryAndChips = () => {
     const depts = Array.from(new Set(state.users.map(u => u.department || 'ไม่ระบุ'))).sort((a, b) => a.localeCompare(b, 'th'));
     $('recipient-dept-chips').innerHTML = depts.map(dept => {
       const ids = state.users.filter(u => u.department === dept).map(u => u.id);
@@ -2292,6 +2568,11 @@
     }).join('');
 
     $('recipient-count-label').textContent = `เลือกผู้รับแล้ว ${state.selectedRecipientIds.size} จาก ${state.users.length} คน`;
+  };
+
+  const renderRecipientSelector = () => {
+    renderRecipientUsersGrid();
+    updateRecipientSummaryAndChips();
   };
 
   const setDocSaveBusy = (busy, statusText = '', progressPercent = 25) => {
@@ -2329,12 +2610,12 @@
       $('doc-form-title').focus();
       return;
     }
-    if (!syncDateFieldFromDisplay('doc-form-start-date-display', 'doc-form-start-date', { required: true })) {
+    if (!syncDateFieldFromDisplay('doc-form-start-date-display', 'doc-form-start-date', { required: true, fieldKey: 'start' })) {
       $('doc-form-start-date-display').reportValidity();
       $('doc-form-start-date-display').focus();
       return;
     }
-    if (!syncDateFieldFromDisplay('doc-form-end-date-display', 'doc-form-end-date', { required: false })) {
+    if (!syncDateFieldFromDisplay('doc-form-end-date-display', 'doc-form-end-date', { required: false, fieldKey: 'end' })) {
       $('doc-form-end-date-display').reportValidity();
       $('doc-form-end-date-display').focus();
       return;
@@ -2353,6 +2634,22 @@
       $('doc-form-end-date-display').focus();
       return;
     }
+
+    const pendingLinkUrl = ($('ext-link-url')?.value || '').trim();
+    const pendingLinkName = ($('ext-link-name')?.value || '').trim();
+    if (pendingLinkUrl) {
+      if (!/^https?:\/\//i.test(pendingLinkUrl)) {
+        showToast('ลิงก์ที่วางค้างไว้ต้องขึ้นต้นด้วย http:// หรือ https:// (หรือลบออกหากไม่ต้องการแนบ)', 'warning');
+        $('ext-link-url').focus();
+        return;
+      }
+      addExternalLinkToDraft();
+    } else if (pendingLinkName && state.draftAttachments.length === 0) {
+      showToast('กรุณาวาง URL ลิงก์เอกสารคู่กับชื่อลิงก์ หรือเลือกไฟล์แนบ', 'warning');
+      $('ext-link-url').focus();
+      return;
+    }
+
     if (state.draftAttachments.length === 0) {
       showToast('กรุณาแนบไฟล์หรือเพิ่มลิงก์เอกสารอย่างน้อย 1 รายการ', 'warning');
       return;
@@ -2461,6 +2758,7 @@
             (!isEdit && (d.clientRef === clientRef || (d.title === title && d.startDate === startDateFinal)))
           );
           if (verified) {
+            state.docFormInitialSnapshot = '';
             setDocSaveBusy(false);
             closeDialog('dialog-doc-form', { force: true });
             renderActiveWorkspace();
@@ -2485,6 +2783,7 @@
         await syncWithServer({ force: true });
       }
 
+      state.docFormInitialSnapshot = '';
       setDocSaveBusy(false);
       closeDialog('dialog-doc-form', { force: true });
       renderActiveWorkspace();
@@ -2558,21 +2857,7 @@
   /* ==========================================================================
      15. TRACKING DIALOGS (Per-Document & Per-Person) + CSV EXPORT
      ========================================================================== */
-  const openDocTrackingDialog = (docId) => {
-    const doc = state.documents.find(d => d.id === docId);
-    if (!doc) return;
-    state.trackingDocId = docId;
-    const stats = getDocStats(doc);
-    state.docTrackTab = stats.unreadCount > 0 ? 'unread' : 'read';
-    $('doc-track-search').value = '';
-    renderDocTrackingDialog();
-    openDialog('dialog-doc-tracking');
-  };
-
-  const renderDocTrackingDialog = () => {
-    const doc = state.documents.find(d => d.id === state.trackingDocId);
-    if (!doc) return;
-
+  const getDocTrackingFilteredLists = (doc) => {
     const stats = getDocStats(doc);
     const resolveUser = (id) => state.users.find(u => normId(u.id) === normId(id)) || { id, name: `รหัส ${id}`, department: 'ไม่ระบุ' };
 
@@ -2583,6 +2868,51 @@
       ...resolveUser(id),
       ackTime: getReadTimestamp(doc, id)
     })).sort((a, b) => toTimestamp(b.ackTime) - toTimestamp(a.ackTime));
+
+    const q = ($('doc-track-search')?.value || '').trim().toLowerCase();
+    const deptVal = $('doc-track-dept-filter')?.value || 'all';
+    const matches = (u) =>
+      (deptVal === 'all' || u.department === deptVal) &&
+      (!q || u.name.toLowerCase().includes(q) || u.id.toLowerCase().includes(q) || u.department.toLowerCase().includes(q));
+
+    return {
+      stats,
+      unreadUsers,
+      readUsers,
+      filteredUnread: unreadUsers.filter(matches),
+      filteredRead: readUsers.filter(matches),
+      hasFilter: Boolean(q || deptVal !== 'all'),
+      deptVal,
+      q
+    };
+  };
+
+  const openDocTrackingDialog = (docId) => {
+    const doc = state.documents.find(d => d.id === docId);
+    if (!doc) return;
+    state.trackingDocId = docId;
+    const stats = getDocStats(doc);
+    state.docTrackTab = stats.unreadCount > 0 ? 'unread' : 'read';
+    $('doc-track-search').value = '';
+    populateDepartmentSelect('doc-track-dept-filter', 'ทุกกลุ่มงาน / ตำแหน่ง');
+    if ($('doc-track-dept-filter')) $('doc-track-dept-filter').value = 'all';
+    renderDocTrackingDialog();
+    openDialog('dialog-doc-tracking');
+  };
+
+  const renderDocTrackingDialog = () => {
+    const doc = state.documents.find(d => d.id === state.trackingDocId);
+    if (!doc) return;
+
+    populateDepartmentSelect('doc-track-dept-filter', 'ทุกกลุ่มงาน / ตำแหน่ง');
+    const {
+      stats,
+      unreadUsers,
+      readUsers,
+      filteredUnread,
+      filteredRead,
+      hasFilter
+    } = getDocTrackingFilteredLists(doc);
 
     $('doc-track-title').textContent = doc.title;
     $('doc-track-subtitle').textContent = `${doc.id} • ครบกำหนด ${formatThaiDate(doc.endDate)}`;
@@ -2595,15 +2925,19 @@
     $('doc-track-tab-unread').setAttribute('aria-selected', String(state.docTrackTab === 'unread'));
     $('doc-track-tab-read').setAttribute('aria-selected', String(state.docTrackTab === 'read'));
 
-    const q = ($('doc-track-search')?.value || '').trim().toLowerCase();
-    const activeList = (state.docTrackTab === 'unread' ? unreadUsers : readUsers).filter(u =>
-      !q || u.name.toLowerCase().includes(q) || u.id.toLowerCase().includes(q) || u.department.toLowerCase().includes(q)
-    );
+    const copyLabel = $('copy-doc-unread-label');
+    if (copyLabel) {
+      copyLabel.textContent = hasFilter
+        ? `คัดลอกคนยังไม่อ่านตามตัวกรอง (${filteredUnread.length})`
+        : `คัดลอกรายชื่อคนยังไม่อ่าน${unreadUsers.length ? ` (${unreadUsers.length})` : ''}`;
+    }
+
+    const activeList = state.docTrackTab === 'unread' ? filteredUnread : filteredRead;
 
     const container = $('doc-track-list');
     if (activeList.length === 0) {
       container.innerHTML = `<div class="text-center py-8 text-sm text-slate-500">${
-        q ? 'ไม่พบรายชื่อที่ค้นหา' : (state.docTrackTab === 'unread' ? 'ยอดเยี่ยม! บุคลากรทุกคนอ่านครบ 100% แล้ว' : 'ยังไม่มีผู้กดรับทราบเอกสารนี้')
+        hasFilter ? 'ไม่พบรายชื่อตามเงื่อนไขที่เลือก' : (state.docTrackTab === 'unread' ? 'ยอดเยี่ยม! บุคลากรทุกคนอ่านครบ 100% แล้ว' : 'ยังไม่มีผู้กดรับทราบเอกสารนี้')
       }</div>`;
       return;
     }
@@ -2697,16 +3031,20 @@
   const copyDocUnreadList = async () => {
     const doc = state.documents.find(d => d.id === state.trackingDocId);
     if (!doc) return;
-    const stats = getDocStats(doc);
-    if (stats.unreadIds.length === 0) {
+    const { unreadUsers, filteredUnread, hasFilter, deptVal } = getDocTrackingFilteredLists(doc);
+    if (unreadUsers.length === 0) {
       showToast('ทุกคนอ่านเอกสารนี้ครบแล้ว', 'info');
       return;
     }
-    const names = stats.unreadIds
-      .map(id => state.users.find(u => normId(u.id) === normId(id)) || { id, name: `รหัส ${id}`, department: '' })
-      .map((u, i) => `${i + 1}. ${u.name}${u.department ? ` (${u.department})` : ''}`);
+    const targetUsers = hasFilter ? filteredUnread : unreadUsers;
+    if (targetUsers.length === 0) {
+      showToast('ไม่พบรายชื่อผู้ยังไม่อ่านตามตัวกรองที่เลือก', 'info');
+      return;
+    }
+    const names = targetUsers.map((u, i) => `${i + 1}. ${u.name}${u.department ? ` (${u.department})` : ''}`);
+    const filterLine = deptVal !== 'all' ? `\nกลุ่มงาน: ${deptVal}` : '';
     const urlLine = /^https?:/.test(location.href) ? `\nลิงก์เข้าระบบ: ${location.origin}${location.pathname}` : '';
-    const msg = `แจ้งเตือนหนังสือเวียนรอรับทราบ\nเรื่อง: ${doc.title} (${doc.id})\nกำหนดอ่าน: ${formatThaiDate(doc.endDate)}\n\nรายชื่อผู้ที่ยังไม่ได้กดรับทราบ (${names.length} ท่าน):\n${names.join('\n')}${urlLine}`;
+    const msg = `แจ้งเตือนหนังสือเวียนรอรับทราบ\nเรื่อง: ${doc.title} (${doc.id})\nกำหนดอ่าน: ${formatThaiDate(doc.endDate)}${filterLine}\n\nรายชื่อผู้ที่ยังไม่ได้กดรับทราบ (${names.length} ท่าน):\n${names.join('\n')}${urlLine}`;
     const ok = await copyText(msg);
     showToast(ok ? 'คัดลอกรายชื่อแล้ว นำไปวางใน LINE กลุ่มได้ทันที' : 'ไม่สามารถคัดลอกข้อความได้', ok ? 'success' : 'warning');
   };
@@ -3122,6 +3460,7 @@
 
   const bindEvents = () => {
     on('login-form', 'submit', handleLoginSubmit);
+    on('login-id', 'input', () => setLoginError(''));
 
     on('logout-btn', 'click', async () => {
       const pending = getPendingAcks().filter(p => normId(p.userId) === normId(meId())).length;
@@ -3179,11 +3518,7 @@
       renderPersonalInbox();
     });
 
-    let inboxTimer = null;
-    on('inbox-search-input', 'input', () => {
-      clearTimeout(inboxTimer);
-      inboxTimer = setTimeout(renderPersonalInbox, 120);
-    });
+    on('inbox-search-input', 'input', debounce(renderPersonalInbox, 120));
     on('inbox-type-filter', 'change', renderPersonalInbox);
     on('inbox-priority-filter', 'change', renderPersonalInbox);
     on('inbox-sort-select', 'change', renderPersonalInbox);
@@ -3191,7 +3526,15 @@
 
     on('inbox-docs-grid', 'click', (e) => {
       const btn = e.target.closest('[data-open-doc]');
-      if (btn) openViewerDialog(btn.getAttribute('data-open-doc'));
+      if (btn) {
+        openViewerDialog(btn.getAttribute('data-open-doc'));
+        return;
+      }
+      if (e.target.closest('button, a, input, select, textarea, label')) return;
+      const sel = window.getSelection ? String(window.getSelection()).trim() : '';
+      if (sel.length > 0) return;
+      const card = e.target.closest('[data-card-open-doc]');
+      if (card) openViewerDialog(card.getAttribute('data-card-open-doc'));
     });
 
     on('inbox-empty-state', 'click', (e) => {
@@ -3221,10 +3564,35 @@
       }
     });
 
+    on('viewer-iframe', 'load', () => {
+      if ($('viewer-iframe')?.getAttribute('src') !== 'about:blank') setViewerLoading(false);
+    });
+    on('viewer-iframe', 'error', () => setViewerLoading(false));
+    on('viewer-image', 'load', () => {
+      if ($('viewer-image')?.getAttribute('src')) setViewerLoading(false);
+    });
+    on('viewer-image', 'error', () => setViewerLoading(false));
+
     // --- Manage Docs Workspace Events ---
     on('open-create-doc-btn', 'click', () => openDocEditorModal('create'));
     on('export-all-csv-btn', 'click', exportAllMatrixCsv);
     on('admin-sort-default-select', 'change', (e) => handleDefaultSortChange(e.target.value));
+
+    on('manage-kpi-grid', 'click', (e) => {
+      const card = e.target.closest('[data-manage-kpi]');
+      if (!card) return;
+      const key = card.getAttribute('data-manage-kpi');
+      if (key === 'staff') {
+        state.manageSubTab = 'staff';
+      } else {
+        state.manageSubTab = 'docs';
+        resetManageDocFilters();
+        if ($('manage-doc-state-filter')) {
+          $('manage-doc-state-filter').value = key === 'all' ? 'all' : key;
+        }
+      }
+      renderManageDocsWorkspace();
+    });
 
     document.querySelectorAll('[data-manage-tab]').forEach(tab => {
       tab.addEventListener('click', () => {
@@ -3233,15 +3601,11 @@
       });
     });
 
-    let manageSearchTimer = null;
-    on('manage-doc-search', 'input', () => {
-      clearTimeout(manageSearchTimer);
-      manageSearchTimer = setTimeout(renderAdminDocsList, 120);
-    });
+    on('manage-doc-search', 'input', debounce(renderAdminDocsList, 120));
     on('manage-doc-type-filter', 'change', renderAdminDocsList);
     on('manage-doc-target-filter', 'change', renderAdminDocsList);
-    on('manage-doc-state-filter', 'change', renderAdminDocsList);
-    on('manage-doc-reset-btn', 'click', () => { resetManageDocFilters(); renderAdminDocsList(); });
+    on('manage-doc-state-filter', 'change', renderManageDocsWorkspace);
+    on('manage-doc-reset-btn', 'click', () => { resetManageDocFilters(); renderManageDocsWorkspace(); });
 
     on('manage-docs-grid', 'click', (e) => {
       const btn = e.target.closest('[data-admin-doc]');
@@ -3255,7 +3619,7 @@
     });
 
     // Staff Tracking Sub-view Events
-    on('staff-track-search', 'input', renderStaffTrackingTable);
+    on('staff-track-search', 'input', debounce(renderStaffTrackingTable, 120));
     on('staff-track-dept-filter', 'change', renderStaffTrackingTable);
     on('staff-track-status-filter', 'change', renderStaffTrackingTable);
     on('staff-track-sort', 'change', renderStaffTrackingTable);
@@ -3269,24 +3633,31 @@
     on('doc-form-start-date', 'change', () => {
       $('doc-form-start-date-display').value = formatDDMMYYYY($('doc-form-start-date').value);
       $('doc-form-start-date-display').setCustomValidity('');
+      state.dateFieldErrors.start = '';
       updateDocFormDateHints();
     });
     on('doc-form-end-date', 'change', () => {
       $('doc-form-end-date-display').value = formatDDMMYYYY($('doc-form-end-date').value);
       $('doc-form-end-date-display').setCustomValidity('');
+      state.dateFieldErrors.end = '';
       updateDocFormDateHints();
     });
-    on('doc-form-start-date-display', 'input', () => $('doc-form-start-date-display').setCustomValidity(''));
-    on('doc-form-end-date-display', 'input', () => $('doc-form-end-date-display').setCustomValidity(''));
-    on('doc-form-start-date-display', 'blur', () => syncDateFieldFromDisplay('doc-form-start-date-display', 'doc-form-start-date', { required: true }));
-    on('doc-form-end-date-display', 'blur', () => syncDateFieldFromDisplay('doc-form-end-date-display', 'doc-form-end-date', { required: false }));
+    on('doc-form-start-date-display', 'input', (e) => handleDateDisplayInput(e, 'doc-form-start-date-display', 'doc-form-start-date', 'start'));
+    on('doc-form-end-date-display', 'input', (e) => handleDateDisplayInput(e, 'doc-form-end-date-display', 'doc-form-end-date', 'end'));
+    on('doc-form-start-date-display', 'blur', () => syncDateFieldFromDisplay('doc-form-start-date-display', 'doc-form-start-date', { required: true, fieldKey: 'start' }));
+    on('doc-form-end-date-display', 'blur', () => syncDateFieldFromDisplay('doc-form-end-date-display', 'doc-form-end-date', { required: false, fieldKey: 'end' }));
     on('doc-start-picker-btn', 'click', () => openNativeDatePicker('doc-form-start-date'));
     on('doc-end-picker-btn', 'click', () => openNativeDatePicker('doc-form-end-date'));
     on('clear-end-date-btn', 'click', () => {
       $('doc-form-end-date').value = '';
       $('doc-form-end-date-display').value = '';
       $('doc-form-end-date-display').setCustomValidity('');
+      state.dateFieldErrors.end = '';
       updateDocFormDateHints();
+    });
+    on('due-date-presets', 'click', (e) => {
+      const btn = e.target.closest('[data-due-preset]');
+      if (btn) applyDueDatePreset(btn.getAttribute('data-due-preset'));
     });
 
     const dropZone = $('file-drop-zone');
@@ -3337,7 +3708,7 @@
       });
     });
 
-    on('recipient-search-input', 'input', renderRecipientSelector);
+    on('recipient-search-input', 'input', debounce(renderRecipientUsersGrid, 120));
     on('recipient-select-all', 'click', () => {
       state.selectedRecipientIds = new Set(state.users.map(u => u.id));
       renderRecipientSelector();
@@ -3351,7 +3722,15 @@
       if (!cb) return;
       if (cb.checked) state.selectedRecipientIds.add(cb.value);
       else state.selectedRecipientIds.delete(cb.value);
-      renderRecipientSelector();
+      const label = cb.closest('label');
+      if (label) {
+        label.classList.toggle('bg-brand-50/70', cb.checked);
+        label.classList.toggle('border-brand-300', cb.checked);
+        label.classList.toggle('bg-white', !cb.checked);
+        label.classList.toggle('border-slate-200', !cb.checked);
+        label.classList.toggle('hover:bg-slate-50', !cb.checked);
+      }
+      updateRecipientSummaryAndChips();
     });
     on('recipient-dept-chips', 'click', (e) => {
       const chip = e.target.closest('[data-dept-chip]');
@@ -3370,7 +3749,8 @@
         renderDocTrackingDialog();
       });
     });
-    on('doc-track-search', 'input', renderDocTrackingDialog);
+    on('doc-track-search', 'input', debounce(renderDocTrackingDialog, 120));
+    on('doc-track-dept-filter', 'change', renderDocTrackingDialog);
     on('copy-doc-unread-btn', 'click', copyDocUnreadList);
     on('export-single-doc-csv-btn', 'click', exportSingleDocCsv);
 
@@ -3443,7 +3823,7 @@
 
     on('open-add-user-btn', 'click', () => openUserEditorDialog('add'));
     on('user-editor-form', 'submit', handleSaveUserSubmit);
-    on('user-mgmt-search', 'input', renderManageUsersWorkspace);
+    on('user-mgmt-search', 'input', debounce(renderManageUsersWorkspace, 120));
     on('user-mgmt-dept-filter', 'change', renderManageUsersWorkspace);
     on('user-mgmt-role-filter', 'change', renderManageUsersWorkspace);
 
